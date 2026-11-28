@@ -1,7 +1,11 @@
 import { Suspense, lazy, useEffect } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
+import { useAuth } from "./context/AuthContext";
+import { takeLoginReturn } from "./utils/loginReturn";
 import SeoManager from "./components/SeoManager";
+import ConnectionBanner from "./components/ConnectionBanner";
+import UpdateToast from "./components/UpdateToast";
 import ErrorBoundary from "./components/ErrorBoundary";
 
 import AppLayout from "./components/AppLayout";
@@ -56,6 +60,7 @@ const OverlayControlPage = lazy(() => import("./pages/OverlayControlPage"));
 const EventRostersPageLazy = lazy(() => import("./pages/EventRostersPage"));
 const EventSpiritPageLazy = lazy(() => import("./pages/EventSpiritPage"));
 const EventRulesPageLazy = lazy(() => import("./pages/EventRulesPage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 // Every event lives at /events/<slug>: a custom workspace (listed in
 // standardEventTemplates.js) under its own slug, every other event on the
 // standard page under the slug of its name. Sub-pages are /events/<slug>/<section>.
@@ -90,6 +95,23 @@ function ScrollToTop() {
   return null;
 }
 
+// Google sign-in comes back to the site root. If /login remembered the page
+// the visitor was trying to reach (src/utils/loginReturn.js), go there once the
+// session arrives. Only on the root, so it never moves anyone off a page they
+// opened themselves.
+function LoginReturnRedirect() {
+  const { session } = useAuth();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const userId = session?.user?.id || null;
+  useEffect(() => {
+    if (!userId || pathname !== "/") return;
+    const path = takeLoginReturn();
+    if (path) navigate(path, { replace: true });
+  }, [userId, pathname, navigate]);
+  return null;
+}
+
 function Guarded({ name, children }) {
   return <ErrorBoundary name={name}>{children}</ErrorBoundary>;
 }
@@ -110,8 +132,11 @@ function MovedPath({ from = null, to }) {
 export default function AppRoutes() {
   return (
     <BrowserRouter>
+      <ConnectionBanner />
       <SeoManager />
       <ScrollToTop />
+      <LoginReturnRedirect />
+      <UpdateToast />
       <Suspense fallback={routeFallback}>
       <Routes>
         <Route element={<AppLayout />}>
@@ -281,6 +306,9 @@ export default function AppRoutes() {
           <Route path="/tournament-director" element={<MovedPath from="/tournament-director" to="/admin/tournament-director" />} />
           <Route path="/match-corrections" element={<MovedPath from="/match-corrections" to="/admin/match-corrections" />} />
           <Route path="/sys-admin/*" element={<MovedPath from="/sys-admin" to="/admin/system" />} />
+          {/* Anything no route above or below matches. React Router ranks by
+              specificity, so this never shadows /scorekeeper or /admin/scrimmage. */}
+          <Route path="*" element={<Guarded name="Page not found"><NotFoundPage /></Guarded>} />
         </Route>
         {/* The modular console, and the only one. It replaced the separate 7v7
             and 5v5 consoles, which are gone: the format now comes from `?mode=`

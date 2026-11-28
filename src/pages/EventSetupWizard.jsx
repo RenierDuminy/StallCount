@@ -10,9 +10,10 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { roleAssignmentsIncludeAdmin } from "../utils/accessControl";
 import { createTeam, getAllTeams } from "../services/teamService";
-import { ALL_STATUS_CODES } from "../constants/statusCodes";
+import { ALL_STATUS_CODES, MATCH_STATUS, isPendingStatus, toDisplayStatusWord } from "../constants/statusCodes";
 import {
   createEventHierarchy,
+  findMatchIdsWithLogs,
   getEventHierarchy,
   listAvailableVenues,
   listEventsForWizard,
@@ -219,7 +220,19 @@ const INITIAL_VENUE_FORM = {
 };
 
 // Canonical codes from match_status(code); these are written to the database.
-const matchStatuses = ALL_STATUS_CODES;
+// Plain `forfeit` is not offered: it names no team, so it gives no winner.
+// `forfeit_teamA` / `forfeit_teamB` name the team that forfeited.
+const matchStatuses = ALL_STATUS_CODES.filter((code) => code !== MATCH_STATUS.FORFEIT);
+
+function describeWizardStatus(status, teamAName, teamBName) {
+  if (status === MATCH_STATUS.FORFEIT_TEAM_A) return `Forfeit: ${teamAName || "Team A"} forfeited`;
+  if (status === MATCH_STATUS.FORFEIT_TEAM_B) return `Forfeit: ${teamBName || "Team B"} forfeited`;
+  if (status === MATCH_STATUS.FORFEIT) return "Forfeit (team not recorded)";
+  const word = toDisplayStatusWord(status);
+  return word ? word[0].toUpperCase() + word.slice(1) : word;
+}
+
+const scoreIsSet = (value) => value !== "" && value !== null && value !== undefined && Number(value) !== 0;
 // Both modes create a new events row, which only admins may do.
 const ADMIN_ONLY_EVENT_MODES = new Set(["create", "duplicate"]);
 
@@ -1919,7 +1932,51 @@ export default function EventSetupWizardPage() {
     }
   };
 
-  const removeDivisionTeam = (divisionId, entryId, teamId) => {
+  // Removing a team also removes its matches from the plan, and saving then
+  // deletes them, taking their logs, player stats and spirit scores with them.
+  // So a team with any match already played (no longer pending, a score
+  // entered, or point-by-point entries logged) is refused: a withdrawn team's
+  // remaining games are recorded as forfeits instead.
+  const removeDivisionTeam = async (divisionId, entryId, teamId) => {
+    const division = divisions.find((entry) => entry.id === divisionId);
+    const teamMatches = (division?.pools || []).flatMap((pool) =>
+      (pool.matches || []).filter(
+        (match) => teamId && (match.teamAId === teamId || match.teamBId === teamId),
+      ),
+    );
+    if (teamMatches.length) {
+      let withLogs = new Set();
+      try {
+        withLogs = await findMatchIdsWithLogs(teamMatches.map((match) => match.id));
+      } catch (err) {
+        setFormNotice({
+          type: "error",
+          message: `Could not check this team's matches, so it was not removed. ${err?.message || ""}`.trim(),
+        });
+        return;
+      }
+      const played = teamMatches.filter(
+        (match) =>
+          !isPendingStatus(match.status || MATCH_STATUS.SCHEDULED) ||
+          scoreIsSet(match.scoreA) ||
+          scoreIsSet(match.scoreB) ||
+          withLogs.has(match.id),
+      );
+      if (played.length) {
+        const names = played
+          .slice(0, 5)
+          .map((match) => `${match.teamALabel || match.teamA || "TBC"} vs ${match.teamBLabel || match.teamB || "TBC"}`)
+          .join("; ");
+        const more = played.length > 5 ? ` and ${played.length - 5} more` : "";
+        setFormNotice({
+          type: "error",
+          message:
+            `This team cannot be removed: ${played.length} of its matches ${played.length === 1 ? "has" : "have"} already been played (${names}${more}). ` +
+            "Removing it would delete those results. Record its remaining matches as forfeits instead.",
+        });
+        return;
+      }
+    }
     setDivisions((prev) =>
       prev.map((division) => {
         if (division.id !== divisionId) {
@@ -4692,9 +4749,12 @@ export default function EventSetupWizardPage() {
               }
               disabled={!canPlanMatches}
             >
-              {matchStatuses.map((status) => (
+              {(matchForm.status && !matchStatuses.includes(matchForm.status)
+                ? [matchForm.status, ...matchStatuses]
+                : matchStatuses
+              ).map((status) => (
                 <option key={status} value={status}>
-                  {status}
+                  {describeWizardStatus(status, matchForm.teamA, matchForm.teamB)}
                 </option>
               ))}
             </select>

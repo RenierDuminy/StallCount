@@ -91,7 +91,10 @@ export async function ensurePushSubscription(profileId) {
   }
   await ensurePermission();
   if (!VAPID_PUBLIC_KEY) {
-    throw new Error("Missing VAPID public key. Set VITE_VAPID_PUBLIC_KEY in your environment.");
+    // A build without VITE_VAPID_PUBLIC_KEY: a deployment fault, not something
+    // a visitor can act on, so the detail goes to the console only.
+    console.error("[push] VITE_VAPID_PUBLIC_KEY is not set in this build.");
+    throw new Error("Notifications are not available right now. Please try again later.");
   }
   const registration = await navigator.serviceWorker.ready;
   let subscription = await registration.pushManager.getSubscription();

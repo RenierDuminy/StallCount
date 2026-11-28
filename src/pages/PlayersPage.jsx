@@ -7,6 +7,7 @@ import { playerPath, teamPath } from "../utils/links";
 import { EVENT_SECTIONS, getEventSectionPath } from "./eventWorkspaces";
 import { useEventSectionRoute, useLegacyEventSectionRedirect } from "./eventRouteHooks";
 import { useFullHeadingsIfTheyFit } from "../hooks/useFullHeadingsIfTheyFit";
+import { describePublicError } from "../utils/errorMessages";
 
 function getStatRowTeam(row) {
   const statTeam = row.team || null;
@@ -79,7 +80,7 @@ function PlayersPage({ eventId }) {
         }
       } catch (err) {
         if (!ignore) {
-          setEventsError(err.message || "Unable to load events.");
+          setEventsError(describePublicError(err, "the events"));
           setEvents([]);
         }
       } finally {
@@ -113,7 +114,7 @@ function PlayersPage({ eventId }) {
         }
       } catch (err) {
         if (!ignore) {
-          setError(err.message || "Unable to load player match stats.");
+          setError(describePublicError(err, "the player statistics"));
         }
       } finally {
         if (!ignore) {
@@ -365,8 +366,8 @@ function PlayersPage({ eventId }) {
               <p className="text-sm text-ink-muted">
                 {[
                   selectedEvent.location,
-                  `${selectedEvent.start_date ? new Date(selectedEvent.start_date).toLocaleDateString("en-GB") : "Start TBD"} to ${
-                    selectedEvent.end_date ? new Date(selectedEvent.end_date).toLocaleDateString("en-GB") : "End TBD"
+                  `${selectedEvent.start_date ? new Date(selectedEvent.start_date).toLocaleDateString("en-GB") : "Start TBC"} to ${
+                    selectedEvent.end_date ? new Date(selectedEvent.end_date).toLocaleDateString("en-GB") : "End TBC"
                   }`,
                 ]
                   .filter(Boolean)

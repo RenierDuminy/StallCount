@@ -1,10 +1,21 @@
-import { Navigate } from "react-router-dom";
+import { useEffect } from "react";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import SupabaseAuthForm from "../components/SupabaseAuthForm";
 import { Card, Chip, SectionShell, SectionHeader } from "../components/ui/primitives";
+import { locationToPath, rememberLoginReturn, takeLoginReturn, toSafeReturnPath } from "../utils/loginReturn";
 
 export default function LoginPage() {
   const { session, loading } = useAuth();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  // The page that sent the visitor here (ProtectedRoute's state.from, or
+  // ?next=), so signing in returns them to it rather than to Home.
+  const returnTo = locationToPath(location.state?.from) || toSafeReturnPath(searchParams.get("next"));
+  // Remembered for Google sign-in, which comes back to the site root.
+  useEffect(() => {
+    if (!session) rememberLoginReturn(returnTo);
+  }, [returnTo, session]);
   const envRedirectTo = import.meta.env.VITE_SUPABASE_REDIRECT_URL?.trim();
   const authRedirectTo = (() => {
     if (typeof window === "undefined") return envRedirectTo;
@@ -19,7 +30,9 @@ export default function LoginPage() {
   })();
 
   if (!loading && session) {
-    return <Navigate to="/" replace />;
+    // Signed in here (email): go back now, and drop the remembered copy.
+    const remembered = takeLoginReturn();
+    return <Navigate to={returnTo || remembered || "/"} replace />;
   }
 
   return (

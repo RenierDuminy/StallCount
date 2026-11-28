@@ -183,17 +183,47 @@ export default class ErrorBoundary extends Component {
     const { fallback } = this.props;
     if (fallback) return fallback;
 
+    // A page's code that failed to download (usually after a new version was
+    // published while the page was open) cannot be fixed by "Try again"; only
+    // a reload fetches the new files.
+    const message = String(this.state.error?.message || "");
+    const isStaleCode =
+      /dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i.test(message);
+
     return (
       <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
-        <p className="font-semibold">Something went wrong</p>
-        <p className="mt-1 text-rose-600">{this.state.error?.message}</p>
-        <button
-          type="button"
-          onClick={this.handleReset}
-          className="mt-3 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
-        >
-          Try again
-        </button>
+        <p className="font-semibold">
+          {isStaleCode ? "StallCount has been updated" : "Something went wrong"}
+        </p>
+        <p className="mt-1 text-rose-700">
+          {isStaleCode
+            ? "Reload the page to load the latest version."
+            : "This part of the page could not be shown. Try again, or reload the page."}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {isStaleCode ? null : (
+            <button
+              type="button"
+              onClick={this.handleReset}
+              className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+            >
+              Try again
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+          >
+            Reload page
+          </button>
+        </div>
+        {message ? (
+          <details className="mt-3 text-xs text-rose-700">
+            <summary className="cursor-pointer">Details</summary>
+            <p className="mt-1 break-words">{message}</p>
+          </details>
+        ) : null}
       </div>
     );
   }

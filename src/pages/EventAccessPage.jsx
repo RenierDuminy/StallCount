@@ -502,17 +502,27 @@ export default function EventAccessPage() {
     setRemovingUserId(user.id);
     setError("");
     try {
+      // A refused removal throws; keep going so the others are still removed,
+      // and let the re-read below report what stayed.
       for (const entry of eventRoles) {
-        await removeEventUserRoleAssignment(entry.assignmentId, user.id, entry.roleId, selectedEventId);
+        try {
+          await removeEventUserRoleAssignment(entry.assignmentId, user.id, entry.roleId, selectedEventId);
+        } catch {
+          // Counted by the re-read.
+        }
       }
       for (const entry of teamRoles) {
-        await removeTeamUserRoleAssignment(
-          entry.assignmentId,
-          user.id,
-          entry.roleId,
-          entry.teamId,
-          entry.eventId,
-        );
+        try {
+          await removeTeamUserRoleAssignment(
+            entry.assignmentId,
+            user.id,
+            entry.roleId,
+            entry.teamId,
+            entry.eventId,
+          );
+        } catch {
+          // Counted by the re-read.
+        }
       }
       const after = await getAccessControlUserById(user.id);
       const remaining = after

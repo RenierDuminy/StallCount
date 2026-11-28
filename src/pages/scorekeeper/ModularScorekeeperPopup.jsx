@@ -247,9 +247,24 @@ export function ScorekeeperPopups({
             {scrimmageFields ? scrimmageFields : (
             <div className="space-y-1.5">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Event
-                </p>
+                {/* Refresh here too: an event set live after the console opened
+                    shows only after a fresh read, and the match Refresh below
+                    needs an event chosen first. */}
+                <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <span>Event</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onRefreshMatches) {
+                        void onRefreshMatches();
+                      }
+                    }}
+                    className="text-xs font-semibold text-[#0f5132] transition hover:text-[#083b24]"
+                    disabled={eventsLoading}
+                  >
+                    Refresh
+                  </button>
+                </div>
                 {eventsLoading ? (
                   <div className="mt-1 rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-500">
                     Loading events...

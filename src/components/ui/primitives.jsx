@@ -213,6 +213,9 @@ export function MatchCard({
   hideFinishedVenue = true,
   hideVenue = false,
   compact = false,
+  // A card that shows the live tag in its eyebrow hides the corner dot, so
+  // the card does not carry two live markers.
+  hideLiveDot = false,
   ...props
 }) {
   const scoreLabel =
@@ -275,7 +278,7 @@ export function MatchCard({
       )}
       {...props}
     >
-      {matchPhase === MATCH_CARD_PHASES.live ? (
+      {matchPhase === MATCH_CARD_PHASES.live && !hideLiveDot ? (
         <span className="sc-live-dot absolute right-3 top-3 h-2 w-2 rounded-full bg-live" aria-hidden="true" />
       ) : null}
       <div className={cx("flex flex-col", compact ? "gap-1.5" : "gap-2")}>

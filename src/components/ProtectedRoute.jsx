@@ -1,4 +1,4 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
   ADMIN_OVERRIDE_PERMISSIONS,
@@ -15,6 +15,8 @@ export default function ProtectedRoute({
   requireNonViewer = false,
 }) {
   const { session, loading, roles, rolesLoading, roleCatalog, roleCatalogLoading } = useAuth();
+  // Passed to /login so signing in returns here (src/utils/loginReturn.js).
+  const location = useLocation();
 
   const shouldCheckRoles = Array.isArray(allowedRoles) ? allowedRoles.length > 0 : Boolean(allowedRoles);
   const shouldCheckPermissions = Array.isArray(allowedPermissions)
@@ -42,7 +44,7 @@ export default function ProtectedRoute({
   ].filter(Boolean);
 
   if (loading) return <div className="p-8 text-gray-500">Loading...</div>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session) return <Navigate to="/login" replace state={{ from: location }} />;
 
   if (shouldCheckRoles || shouldCheckPermissions || shouldCheckNonViewer) {
     if (!Array.isArray(roles) || rolesLoading || (shouldCheckAdminOverride && roleCatalogLoading)) {

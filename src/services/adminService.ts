@@ -285,3 +285,216 @@ export async function updateTableRowByFilters(
 
   return (data as Record<string, unknown>) ?? null;
 }
+
+// ---- System admin (/admin/system) -------------------------------------------
+// Strict reads and writes for the direct table editor. Each write must touch
+// exactly one row, found by its full primary key. An RLS-refused UPDATE or
+// DELETE returns success with zero rows, so every write selects its rows back
+// and treats anything other than one row as a failure.
+
+export type KeyFilter = { column: string; value: unknown };
+
+export type BrowseFilter = {
+  column: string;
+  op: "contains" | "eq" | "is_null" | "not_null";
+  value?: string;
+};
+
+export type BrowseOptions = {
+  offset?: number;
+  limit?: number;
+  orderBy?: string | null;
+  ascending?: boolean;
+  /** Extra order columns (ascending), so pages stay stable. */
+  tieBreakers?: string[];
+  filter?: BrowseFilter | null;
+};
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+function assertKeyFilters(tableName: string, filters: KeyFilter[]) {
+  if (!filters.length) {
+    throw new Error(`No primary key is known for ${tableName}, so rows cannot be written here.`);
+  }
+  const missing = filters.filter((f) => f.value === null || f.value === undefined || f.value === "");
+  if (missing.length) {
+    throw new Error(`The row has no value for key column ${missing.map((f) => f.column).join(", ")}.`);
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function applyKeyFilters(query: any, filters: KeyFilter[]) {
+  let next = query;
+  filters.forEach((f) => {
+    next = next.eq(f.column, f.value);
+  });
+  return next;
+}
+
+export async function browseTableRows(
+  tableName: string,
+  options: BrowseOptions = {},
+): Promise<{ rows: Record<string, unknown>[]; count: number | null }> {
+  const columns = listTableColumns(tableName);
+  const offset = Math.max(0, options.offset ?? 0);
+  const limit = Math.max(1, options.limit ?? 50);
+
+  let query = supabase
+    .from(getBaseTableName(tableName))
+    .select(readableSelect(tableName), { count: "exact" })
+    .range(offset, offset + limit - 1);
+
+  const filter = options.filter;
+  if (filter?.column && columns.includes(filter.column)) {
+    if (filter.op === "is_null") query = query.is(filter.column, null);
+    else if (filter.op === "not_null") query = query.not(filter.column, "is", null);
+    else if (filter.value !== undefined && filter.value !== "") {
+      query =
+        filter.op === "contains"
+          ? query.ilike(filter.column, `%${escapeLikePattern(filter.value)}%`)
+          : query.eq(filter.column, filter.value);
+    }
+  }
+
+  const orderColumns = [
+    ...(options.orderBy && columns.includes(options.orderBy) ? [options.orderBy] : []),
+  ];
+  if (orderColumns.length) {
+    query = query.order(orderColumns[0], { ascending: options.ascending ?? false, nullsFirst: false });
+  }
+  (options.tieBreakers ?? [])
+    .filter((col) => columns.includes(col) && !orderColumns.includes(col))
+    .forEach((col) => {
+      query = query.order(col, { ascending: true });
+    });
+
+  const { data, error, count } = await query;
+  if (error) {
+    throw fromSupabaseError(error, `Failed to load rows from ${tableName}`);
+  }
+  return { rows: (data ?? []) as unknown as Record<string, unknown>[], count: count ?? null };
+}
+
+export async function countRowsByFilters(tableName: string, filters: KeyFilter[]): Promise<number> {
+  if (!filters.length) return 0;
+  const query = applyKeyFilters(
+    supabase
+      .from(getBaseTableName(tableName))
+      .select(readableSelect(tableName), { count: "exact", head: true }),
+    filters,
+  );
+  const { error, count } = await query;
+  if (error) {
+    throw fromSupabaseError(error, `Failed to count rows in ${tableName}`);
+  }
+  return count ?? 0;
+}
+
+/** The current row for a full primary key, or null when it no longer exists. */
+export async function fetchRowByKey(
+  tableName: string,
+  keyFilters: KeyFilter[],
+): Promise<Record<string, unknown> | null> {
+  assertKeyFilters(tableName, keyFilters);
+  const { data, error } = await applyKeyFilters(
+    supabase.from(getBaseTableName(tableName)).select(readableSelect(tableName)),
+    keyFilters,
+  ).limit(2);
+  if (error) {
+    throw fromSupabaseError(error, `Failed to load the row from ${tableName}`);
+  }
+  const rows = (data ?? []) as Record<string, unknown>[];
+  if (rows.length > 1) {
+    throw new Error(`More than one row in ${tableName} matches that key.`);
+  }
+  return rows[0] ?? null;
+}
+
+export async function insertRowStrict(
+  tableName: string,
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { data, error } = await supabase
+    .from(getBaseTableName(tableName))
+    .insert(payload)
+    .select(readableSelect(tableName));
+  if (error) {
+    throw fromSupabaseError(error, `Failed to insert a row into ${tableName}`);
+  }
+  const rows = (data ?? []) as unknown as Record<string, unknown>[];
+  if (rows.length !== 1) {
+    throw new Error(
+      `The insert into ${tableName} returned ${rows.length} rows instead of 1. ` +
+        "It may have been saved but cannot be read back; check the table before trying again.",
+    );
+  }
+  return rows[0];
+}
+
+export async function updateRowStrict(
+  tableName: string,
+  keyFilters: KeyFilter[],
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  assertKeyFilters(tableName, keyFilters);
+  if (!Object.keys(payload).length) {
+    throw new Error("Nothing has changed.");
+  }
+  const matching = await countRowsByFilters(tableName, keyFilters);
+  if (matching !== 1) {
+    throw new Error(
+      matching === 0
+        ? "The row no longer exists. Nothing was changed."
+        : `The key matches ${matching} rows. Nothing was changed.`,
+    );
+  }
+  const { data, error } = await applyKeyFilters(
+    supabase.from(getBaseTableName(tableName)).update(payload),
+    keyFilters,
+  ).select(readableSelect(tableName));
+  if (error) {
+    throw fromSupabaseError(error, `Failed to update the row in ${tableName}`);
+  }
+  const rows = (data ?? []) as Record<string, unknown>[];
+  if (rows.length !== 1) {
+    throw new Error(
+      rows.length === 0
+        ? "The database refused the update (no row was changed). Row-level security may not allow it."
+        : `The update changed ${rows.length} rows instead of 1.`,
+    );
+  }
+  return rows[0];
+}
+
+export async function deleteRowStrict(
+  tableName: string,
+  keyFilters: KeyFilter[],
+): Promise<Record<string, unknown>> {
+  assertKeyFilters(tableName, keyFilters);
+  const matching = await countRowsByFilters(tableName, keyFilters);
+  if (matching !== 1) {
+    throw new Error(
+      matching === 0
+        ? "The row no longer exists."
+        : `The key matches ${matching} rows. Nothing was deleted.`,
+    );
+  }
+  const { data, error } = await applyKeyFilters(
+    supabase.from(getBaseTableName(tableName)).delete(),
+    keyFilters,
+  ).select(readableSelect(tableName));
+  if (error) {
+    throw fromSupabaseError(error, `Failed to delete the row from ${tableName}`);
+  }
+  const rows = (data ?? []) as Record<string, unknown>[];
+  if (rows.length !== 1) {
+    throw new Error(
+      rows.length === 0
+        ? "The database refused the delete (no row was removed). Row-level security may not allow it."
+        : `The delete removed ${rows.length} rows instead of 1.`,
+    );
+  }
+  return rows[0];
+}

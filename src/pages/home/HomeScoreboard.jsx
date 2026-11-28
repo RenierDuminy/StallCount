@@ -7,8 +7,8 @@ import { formatScore, teamName } from "./homeFormat";
  */
 export function HomeScoreboard({ match, size = "lg" }) {
   const rows = [
-    { key: "a", name: teamName(match?.team_a, "Team A"), score: match?.score_a },
-    { key: "b", name: teamName(match?.team_b, "Team B"), score: match?.score_b },
+    { key: "a", name: teamName(match?.team_a, "TBC"), score: match?.score_a },
+    { key: "b", name: teamName(match?.team_b, "TBC"), score: match?.score_b },
   ];
 
   return (

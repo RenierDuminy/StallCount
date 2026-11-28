@@ -1,5 +1,6 @@
 import { supabase } from "./supabaseClient";
 import { getMatchesByIds, updateMatchParticipants } from "./matchService";
+import { MATCH_STATUS, isPendingStatus } from "../constants/statusCodes";
 
 const BRACKET_FIELDS = "id, event_id, name, type, is_locked, created_at";
 // brackets.settings comes with migration 20261105130000_swiss_variants.sql.
@@ -357,22 +358,38 @@ export async function updateBracket(bracketId, payload = {}) {
   if (error) {
     throw new Error(error.message || "Failed to update bracket.");
   }
+  // RLS refuses an UPDATE silently (success, zero rows): with no row back,
+  // nothing was saved, so say so rather than showing "Updated".
+  if (!data) {
+    throw new Error(NOT_SAVED_MESSAGE);
+  }
 
-  return data || null;
+  return data;
 }
+
+// Shown when RLS refused a bracket write: Supabase reports success with zero
+// rows, so the row is read back and an empty result is reported here.
+const NOT_SAVED_MESSAGE =
+  "Nothing was saved. You may not have permission to change this bracket, or it no longer exists.";
+const NOT_DELETED_MESSAGE =
+  "Nothing was deleted. You may not have permission to delete this, or it was already removed.";
 
 export async function deleteBracket(bracketId) {
   if (!bracketId) {
     throw new Error("Bracket ID is required.");
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("brackets")
     .delete()
-    .eq("id", bracketId);
+    .eq("id", bracketId)
+    .select("id");
 
   if (error) {
     throw new Error(error.message || "Failed to delete bracket.");
+  }
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new Error(NOT_DELETED_MESSAGE);
   }
 }
 
@@ -435,8 +452,11 @@ export async function updateBracketNode(nodeId, payload = {}) {
   if (error) {
     throw new Error(error.message || "Failed to update bracket node.");
   }
+  if (!data) {
+    throw new Error(NOT_SAVED_MESSAGE);
+  }
 
-  return data || null;
+  return data;
 }
 
 export async function deleteBracketNode(nodeId) {
@@ -444,14 +464,56 @@ export async function deleteBracketNode(nodeId) {
     throw new Error("Bracket node ID is required.");
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("bracket_nodes")
     .delete()
-    .eq("id", nodeId);
+    .eq("id", nodeId)
+    .select("id");
 
   if (error) {
     throw new Error(error.message || "Failed to delete bracket node.");
   }
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new Error(NOT_DELETED_MESSAGE);
+  }
+}
+
+/**
+ * The bracket node a match is linked to, with its bracket's name and lock, or
+ * null when the match is not part of a bracket.
+ */
+export async function getBracketNodeForMatch(matchId) {
+  if (!matchId) return null;
+  const { data, error } = await supabase
+    .from("bracket_nodes")
+    .select("id, name, round, position, bracket_id, source_a, source_b, bracket:brackets(id, name, type, is_locked)")
+    .eq("match_id", matchId)
+    .limit(1);
+  if (error) {
+    throw new Error(error.message || "Failed to look up the match's bracket game.");
+  }
+  return Array.isArray(data) && data.length ? data[0] : null;
+}
+
+/** True when both of a node's sources are fixed teams (set by hand). */
+export function isNodePinned(node) {
+  return node?.source_a?.type === "static_team" && node?.source_b?.type === "static_team";
+}
+
+/**
+ * Pin a bracket game to the teams a director chose, so playoff resolution
+ * stops replacing them: the node's sources become fixed teams. The original
+ * sources (a seed, a winner) are replaced; to undo, set them again on
+ * /admin/playoff-structure.
+ */
+export async function pinBracketNodeTeams(nodeId, { teamAId, teamAName, teamBId, teamBName }) {
+  if (!nodeId || !teamAId || !teamBId) {
+    throw new Error("Both teams are needed to keep a bracket game's teams.");
+  }
+  return updateBracketNode(nodeId, {
+    sourceA: { type: "static_team", teamId: teamAId, teamName: teamAName || "Team" },
+    sourceB: { type: "static_team", teamId: teamBId, teamName: teamBName || "Team" },
+  });
 }
 
 const PLAYOFF_RESOLVE_ENDPOINT = "/api/playoff-resolve";
@@ -760,16 +822,73 @@ export async function resolveBracketMatchesForEvent({ eventId, standingsIndex, b
   };
 }
 
-export async function clearBracketMatchAssignmentsForEvent({ eventId, brackets }) {
+// A linked match that has started or finished (anything past scheduled /
+// initialised / postponed). Partial clearing leaves these alone, because their
+// teams are what the score and the log belong to.
+function isStartedBracketMatch(match) {
+  return Boolean(match) && !isPendingStatus(match.status || MATCH_STATUS.SCHEDULED);
+}
+
+/**
+ * How many linked matches each clearing mode would change, for the
+ * confirmation dialog: `full` clears every linked match that has teams,
+ * `partial` only those not yet started.
+ */
+export function countBracketMatchAssignments(brackets = []) {
+  const assigned = (brackets || [])
+    .flatMap((bracket) => bracket?.nodes || [])
+    .filter((node) => node?.match_id && (node.match?.team_a?.id || node.match?.team_b?.id));
+  return {
+    full: assigned.length,
+    partial: assigned.filter((node) => !isStartedBracketMatch(node.match)).length,
+    started: assigned.filter((node) => isStartedBracketMatch(node.match)).length,
+  };
+}
+
+export async function clearBracketMatchAssignmentsForEvent({ eventId, brackets, mode = "partial" }) {
   const structure = Array.isArray(brackets) ? brackets : await getBracketsByEvent(eventId);
   const flatNodes = structure.flatMap((bracket) => bracket?.nodes || []);
   const cleared = [];
   const skipped = [];
+  const partial = mode !== "full";
+
+  // A partial clear must not trust the statuses the page loaded (they can be
+  // minutes old, and the match read is cached): a game a scorekeeper started
+  // since would lose its teams. Re-read every linked match's status now, and
+  // refuse to clear at all if that read fails.
+  const freshStatusById = new Map();
+  if (partial) {
+    const linkedIds = Array.from(new Set(flatNodes.map((node) => node?.match_id).filter(Boolean)));
+    for (let index = 0; index < linkedIds.length; index += 100) {
+      const { data, error } = await supabase
+        .from("matches")
+        .select("id, status")
+        .in("id", linkedIds.slice(index, index + 100));
+      if (error) {
+        throw new Error(
+          `Could not check which matches have started, so nothing was cleared. ${error.message || ""}`.trim(),
+        );
+      }
+      (data || []).forEach((row) => freshStatusById.set(row.id, row.status));
+    }
+  }
+  const isStarted = (node) =>
+    isStartedBracketMatch(
+      node?.match_id && freshStatusById.has(node.match_id)
+        ? { ...(node.match || {}), status: freshStatusById.get(node.match_id) }
+        : node?.match,
+    );
 
   // Swiss notes ("Bye: X", "Not needed this round") and stored byes describe
   // the assignments being cleared, so they go too. Best-effort: they are
-  // rewritten on the next resolve anyway.
-  const notedNodes = flatNodes.filter((node) => node?.resolve_note || node?.bye_team_id);
+  // rewritten on the next resolve anyway. A partial clear keeps the notes of
+  // started games and every bye slot (a bye belongs to a round that may be
+  // under way).
+  const notedNodes = flatNodes.filter(
+    (node) =>
+      (node?.resolve_note || node?.bye_team_id) &&
+      (!partial || (node.match_id && !isStarted(node))),
+  );
   for (const node of notedNodes) {
     try {
       await supabase
@@ -799,6 +918,15 @@ export async function clearBracketMatchAssignmentsForEvent({ eventId, brackets }
         nodeId: node.id,
         nodeName,
         reason: "match already clear",
+      });
+      continue;
+    }
+
+    if (partial && isStarted(node)) {
+      skipped.push({
+        nodeId: node.id,
+        nodeName,
+        reason: "already started, kept",
       });
       continue;
     }

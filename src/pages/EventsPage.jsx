@@ -5,6 +5,7 @@ import { Card, Panel, SectionHeader, SectionShell } from "../components/ui/primi
 import EventSummaryPanel from "./events/EventSummaryPanel";
 import { getEventPagePath, getEventSlug } from "./eventWorkspaces";
 import { CLOSED_STATUSES, IN_PROGRESS_STATUSES, PENDING_STATUSES } from "../constants/statusCodes";
+import { describePublicError } from "../utils/errorMessages";
 
 const DIVISION_LABELS = {
   mixed: "Mixed",
@@ -94,7 +95,7 @@ export default function EventsPage() {
       })
       .catch((err) => {
         if (ignore) return;
-        setError(err.message || "Unable to load events.");
+        setError(describePublicError(err, "the events"));
         setEventsByTab((prev) => ({ ...prev, [eventStatusTab]: [] }));
       })
       .finally(() => {
@@ -169,9 +170,9 @@ export default function EventsPage() {
   };
 
   const formatDate = (value) => {
-    if (!value) return "TBD";
+    if (!value) return "TBC";
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "TBD";
+    if (Number.isNaN(date.getTime())) return "TBC";
     return date.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
   };
 
@@ -314,7 +315,7 @@ export default function EventsPage() {
                   </div>
                   <div>
                     <p className="text-xs uppercase tracking-wide text-ink-muted">Location</p>
-                    <p className="text-sm font-semibold text-ink">{selectedEvent.location || "TBD"}</p>
+                    <p className="text-sm font-semibold text-ink">{selectedEvent.location || "TBC"}</p>
                   </div>
                   <div>
                     <p className="text-xs uppercase tracking-wide text-ink-muted">Division</p>

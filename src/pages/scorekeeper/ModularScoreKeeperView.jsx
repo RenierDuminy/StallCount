@@ -161,6 +161,7 @@ export default function ModularScoreKeeperView({ format: formatKey, scrimmage = 
     setSecondaryFlashPulse,
     updatePossession,
     loadMatches,
+    loadEvents,
     handleResumeSession,
     handleDiscardResume,
     setActiveMatch,
@@ -1368,7 +1369,12 @@ export default function ModularScoreKeeperView({ format: formatKey, scrimmage = 
           matchesLoading,
           matchesError,
           selectedMatchId,
-          onRefreshMatches: loadMatches,
+          // The setup Refresh button: fresh event and match lists from the
+          // server (each falls back to the cache when there is no signal).
+          onRefreshMatches: () => {
+            void loadEvents({ forceRefresh: true });
+            return loadMatches(undefined, { forceRefresh: true });
+          },
           rules,
           // Flags the edit so event defaults can't quietly reclaim it
           // mid-session, and applies the format's rule couplings — the modal

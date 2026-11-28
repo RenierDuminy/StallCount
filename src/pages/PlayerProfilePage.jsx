@@ -5,6 +5,7 @@ import { Card, Panel, SectionShell, Field, Select } from "../components/ui/primi
 import { matchPath } from "../utils/links";
 import { EVENT_SECTIONS, getEventSectionPath } from "./eventWorkspaces";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
+import { describePublicError } from "../utils/errorMessages";
 
 export default function PlayerProfilePage() {
   const { playerId } = useParams();
@@ -32,7 +33,7 @@ export default function PlayerProfilePage() {
         }
       } catch (err) {
         if (!ignore) {
-          setError(err.message || "Unable to load player stats.");
+          setError(describePublicError(err, "this player's statistics"));
         }
       } finally {
         if (!ignore) {
@@ -405,7 +406,7 @@ function SummaryStat({ label, value, helper, tone = "default" }) {
 function buildMatchLabel(row, { short = false } = {}) {
   const pick = (team, fallback) =>
     (short ? team?.short_name || team?.name : team?.name || team?.short_name) || fallback;
-  return `${pick(row.match?.team_a, "Team A")} vs ${pick(row.match?.team_b, "Team B")}`;
+  return `${pick(row.match?.team_a, "TBC")} vs ${pick(row.match?.team_b, "TBC")}`;
 }
 
 /**

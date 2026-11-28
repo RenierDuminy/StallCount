@@ -113,7 +113,7 @@ export default function CalendarSubscribeButton({
             </div>
 
             <p className="text-sm leading-relaxed text-ink-muted">
-              Subscribe to {scope}. Kick-off times, venues and final scores keep themselves up to
+              Subscribe to {scope}. Start times, venues and final scores keep themselves up to
               date in your calendar.
             </p>
 

@@ -1773,6 +1773,31 @@ export async function seedEventBracketsIfEmpty(eventId, brackets = []) {
   return { bracketCount, nodeCount };
 }
 
+/**
+ * Which of these matches already have point-by-point entries. The wizard asks
+ * before removing a team: removing it deletes its matches on save, and their
+ * logs, stats and spirit rows cascade with them.
+ */
+export async function findMatchIdsWithLogs(matchIds = []) {
+  const ids = Array.from(
+    new Set((matchIds || []).filter((id) => typeof id === "string" && UUID_PATTERN.test(id))),
+  );
+  const found = new Set();
+  for (let index = 0; index < ids.length; index += 100) {
+    const chunk = ids.slice(index, index + 100);
+    const { data, error } = await supabase.from("match_logs").select("match_id").in("match_id", chunk);
+    if (error) {
+      throw new Error(error.message || "Unable to check the matches' logs.");
+    }
+    (data || []).forEach((row) => {
+      if (row?.match_id) found.add(row.match_id);
+    });
+  }
+  return found;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function listEventsForWizard(limit = 50) {
   const effectiveLimit =
     typeof limit === "number" && Number.isFinite(limit) ? limit : 50;

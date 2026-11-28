@@ -27,8 +27,8 @@ export function getNodeDisplayName(node) {
 }
 
 export function getTeamDisplayName(team) {
-  if (!team || typeof team !== "object") return "TBD";
-  return team.name || team.short_name || team.shortName || "TBD";
+  if (!team || typeof team !== "object") return "TBC";
+  return team.name || team.short_name || team.shortName || "TBC";
 }
 
 export function formatMatchup(match) {

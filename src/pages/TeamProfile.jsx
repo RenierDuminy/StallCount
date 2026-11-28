@@ -19,6 +19,7 @@ import { getForfeitWinnerSide, isForfeitMatch } from "../utils/standings";
 import { MATCH_STATUS, isInProgressStatus, isPendingStatus } from "../constants/statusCodes";
 import { useFullHeadingsIfTheyFit } from "../hooks/useFullHeadingsIfTheyFit";
 import { SPIRIT_DIMENSIONS } from "../utils/spirit";
+import { describePublicError } from "../utils/errorMessages";
 
 const TABS = [
   { id: "games", label: "Games" },
@@ -99,7 +100,7 @@ export default function TeamProfilePage() {
         if (!ignore) {
           setState({
             loading: false,
-            error: err instanceof Error ? err.message : "Unable to load team profile.",
+            error: describePublicError(err, "this team"),
             team: null,
             matches: [],
           });
@@ -648,7 +649,7 @@ function GamesTable({ matches, teamId, showEvent = true }) {
                 </td>
                 <td className={`${teamCell} font-semibold text-[var(--sc-surface-light-ink)]`}>
                   {!leftTeam ? (
-                    "TBD"
+                    "TBC"
                   ) : leftTeam.id === teamId ? (
                     <span>{leftTeam.name}</span>
                   ) : (
@@ -683,7 +684,7 @@ function GamesTable({ matches, teamId, showEvent = true }) {
                 </td>
                 <td className={`${oppositionCell} font-semibold text-[var(--sc-surface-light-ink)]`}>
                   {!rightTeam ? (
-                    "TBD"
+                    "TBC"
                   ) : rightTeam.id === teamId ? (
                     <span>{rightTeam.name}</span>
                   ) : (
@@ -981,7 +982,7 @@ function SpiritTable({ entries, emptyLabel, teamId, matchesById, variant = "rece
                 </td>
                 <td className="px-3 py-2 font-semibold text-[var(--sc-surface-light-ink)] sm:px-4 sm:py-3">
                   {!opponent ? (
-                    "TBD"
+                    "TBC"
                   ) : opponent.id === teamId ? (
                     <span>{opponent.name}</span>
                   ) : (
@@ -1064,7 +1065,7 @@ function resolveRatedTeam(entry) {
 
 function formatMatchTime(value) {
   if (!value) {
-    return "TBD";
+    return "TBC";
   }
   try {
     return GAME_TIME_FORMATTER.format(new Date(value));

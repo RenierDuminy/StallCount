@@ -772,7 +772,7 @@ const [halftimeBreakActive, setHalftimeBreakActive] = useState(false);
     [matchEventOptions, loadMatchEventDefinitions]
   );
 
-  const loadEvents = useCallback(async () => {
+  const loadEvents = useCallback(async (options = {}) => {
     setEventsLoading(true);
     setEventsError(null);
     try {
@@ -783,7 +783,19 @@ const [halftimeBreakActive, setHalftimeBreakActive] = useState(false);
         setEvents([]);
         return;
       }
-      const filteredEvents = await backendRef.current.listEvents(roles);
+      // The setup Refresh button asks for a fresh list (an event set live after
+      // the console opened); if that read fails, the cached list is used as
+      // before. The default call is unchanged.
+      let filteredEvents;
+      if (options.forceRefresh) {
+        try {
+          filteredEvents = await backendRef.current.listEvents(roles, { forceRefresh: true });
+        } catch {
+          filteredEvents = await backendRef.current.listEvents(roles);
+        }
+      } else {
+        filteredEvents = await backendRef.current.listEvents(roles);
+      }
       setEvents(filteredEvents);
       setSelectedEventId((previous) =>
         previous && filteredEvents.some((event) => event.id === previous) ? previous : null,
@@ -804,14 +816,33 @@ const [halftimeBreakActive, setHalftimeBreakActive] = useState(false);
         preferredMatchId = null,
         preserveSelection = true,
         allowDefaultSelect = false,
+        forceRefresh = false,
       } = options;
 
       setMatchesLoading(true);
       setMatchesError(null);
       try {
-        const data = await backendRef.current.getMatchesByEvent(targetEventId, null, {
-          includeFinished: false,
-        });
+        // The setup Refresh button reads the server rather than the cache, so
+        // a knockout match whose teams were just filled shows them. If that
+        // read fails (no signal), the cached list is used, as before. The
+        // default call is unchanged.
+        let data;
+        if (forceRefresh) {
+          try {
+            data = await backendRef.current.getMatchesByEvent(targetEventId, null, {
+              includeFinished: false,
+              forceRefresh: true,
+            });
+          } catch {
+            data = await backendRef.current.getMatchesByEvent(targetEventId, null, {
+              includeFinished: false,
+            });
+          }
+        } else {
+          data = await backendRef.current.getMatchesByEvent(targetEventId, null, {
+            includeFinished: false,
+          });
+        }
         const setupMatches = (data || []).filter(isSetupMatchStatus);
         setMatches(setupMatches);
 
@@ -1710,10 +1741,20 @@ useEffect(() => {
       halftimeTriggeredThisMatch: halftimeTriggeredThisMatchRef.current,
       halftimeTimeCapArmed,
       stoppageActive,
+      // The match row and both rosters, so a reload with no signal can still
+      // resume (handleResumeSession reads the network first and falls back to
+      // these only when that read fails). Optional: older snapshots lack them.
+      match: activeMatch?.id === matchId ? activeMatch : null,
+      rosters:
+        Array.isArray(rosters?.teamA) && Array.isArray(rosters?.teamB)
+          ? { teamA: rosters.teamA, teamB: rosters.teamB }
+          : null,
     };
 
     return snapshot;
   }, [
+    activeMatch,
+    rosters,
     activeMatch?.id,
     selectedMatchId,
     selectedEventId,
@@ -3205,7 +3246,17 @@ const replaceSecondaryTimer = useCallback(
         null;
 
       if (!targetMatch) {
-        targetMatch = await backendRef.current.getMatchById(resumeMatchId);
+        try {
+          targetMatch = await backendRef.current.getMatchById(resumeMatchId);
+        } catch (err) {
+          // No signal: resume from the match row saved with the session. A
+          // read that succeeds but finds nothing (match deleted) still fails.
+          if (snapshot.match?.id === resumeMatchId) {
+            targetMatch = snapshot.match;
+          } else {
+            throw err;
+          }
+        }
       }
 
       if (!targetMatch) {
@@ -3237,7 +3288,17 @@ const replaceSecondaryTimer = useCallback(
           const rosterData = await fetchRostersForTeams(teamA, teamB, rosterEventId);
           setRosters(rosterData);
         } catch (err) {
-          setRostersError(err instanceof Error ? err.message : "Failed to load rosters.");
+          // No signal: use the rosters saved with the session, when there are any.
+          const savedRosters = snapshot.rosters;
+          if (
+            snapshot.match?.id === targetMatch.id &&
+            Array.isArray(savedRosters?.teamA) &&
+            Array.isArray(savedRosters?.teamB)
+          ) {
+            setRosters({ teamA: savedRosters.teamA, teamB: savedRosters.teamB });
+          } else {
+            setRostersError(err instanceof Error ? err.message : "Failed to load rosters.");
+          }
         } finally {
           setRostersLoading(false);
         }

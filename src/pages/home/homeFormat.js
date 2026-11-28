@@ -44,7 +44,24 @@ export function toTime(value) {
 export function compareByStartTime(a, b) {
   const aTime = toTime(a?.start_time) ?? Number.MAX_SAFE_INTEGER;
   const bTime = toTime(b?.start_time) ?? Number.MAX_SAFE_INTEGER;
-  return aTime - bTime;
+  // Same start time: by field, so "Field 2" comes before "Field 10".
+  return aTime - bTime || compareByField(a, b);
+}
+
+const FIELD_COLLATOR = new Intl.Collator("en-GB", { numeric: true, sensitivity: "base" });
+
+export function compareByField(a, b) {
+  return FIELD_COLLATOR.compare(a?.venue?.name || "￿", b?.venue?.name || "￿");
+}
+
+/**
+ * Live matches, most advanced first: by the logged start (`match_started_at`,
+ * from the match_start row), falling back to the scheduled start time.
+ */
+export function compareByLoggedStart(a, b) {
+  const aTime = toTime(a?.match_started_at) ?? toTime(a?.start_time) ?? Number.MAX_SAFE_INTEGER;
+  const bTime = toTime(b?.match_started_at) ?? toTime(b?.start_time) ?? Number.MAX_SAFE_INTEGER;
+  return aTime - bTime || compareByField(a, b);
 }
 
 function startOfDay(ms) {
@@ -122,7 +139,7 @@ export function teamName(team, fallback) {
 }
 
 export function formatMatchup(match) {
-  return `${teamName(match?.team_a, "Team A")} vs ${teamName(match?.team_b, "Team B")}`;
+  return `${teamName(match?.team_a, "TBC")} vs ${teamName(match?.team_b, "TBC")}`;
 }
 
 export function formatScore(value) {
@@ -167,7 +184,7 @@ function describeCap(data) {
 
 /**
  * A plain-language line for a match in progress: "Halftime", "Soft cap", or
- * "In play", with the scorekeeper's clock appended when the live event carries
+ * "Live", with the scorekeeper's clock appended when the live event carries
  * one. Deliberately does not surface O/D point or raw event codes — those read
  * as jargon to anyone who isn't on the field.
  */
@@ -178,7 +195,7 @@ export function describeLiveStatus(match, liveEvent) {
   const data = liveEvent?.data || {};
   const cap = describeCap(data);
   const clock = data.clock || data.timer || data.display_clock || data.game_clock || null;
-  const label = cap || "In play";
+  const label = cap || "Live";
   return clock ? `${label} · ${clock}` : label;
 }
 

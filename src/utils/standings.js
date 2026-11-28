@@ -216,7 +216,7 @@ export const getTeamMatchOutcome = (match, teamId, teamScore, oppScore, scoring)
 
 const buildTeamFormEntry = (match, teamId, opponent, teamScore, oppScore, scoring) => {
   const outcome = getTeamMatchOutcome(match, teamId, teamScore, oppScore, scoring);
-  const opponentName = opponent?.short_name || opponent?.name || "TBD";
+  const opponentName = opponent?.short_name || opponent?.name || "TBC";
   const hasScore =
     outcome !== "scheduled" &&
     typeof teamScore === "number" &&

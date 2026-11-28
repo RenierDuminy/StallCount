@@ -6,6 +6,7 @@ import { Card, Panel, SectionHeader, Chip } from "../../components/ui/primitives
 import { getEventHierarchy } from "../../services/leagueService";
 import { getTournamentOverview, invalidateTournamentOverview } from "../../services/tournamentDirectorService";
 import { createMatch, deleteMatch, updateMatch } from "../../services/matchService";
+import { getBracketNodeForMatch, isNodePinned, pinBracketNodeTeams } from "../../services/playoffStructureService";
 import { saveTournamentDirectorSpiritScores } from "../../services/spiritScoreService";
 import { SPIRIT_DIMENSIONS, SPIRIT_MAX_SCORE } from "../../utils/spirit";
 import { getEventLinkedUsers } from "../../services/userService";
@@ -14,7 +15,13 @@ import {
   TOURNAMENT_DIRECTOR_SELECTED_EVENT_KEY,
   getScheduleFiltersStorageKey,
 } from "./persistenceKeys";
-import { ALL_STATUS_CODES, isForfeitStatus, toDisplayStatusWord } from "../../constants/statusCodes";
+import {
+  ALL_STATUS_CODES,
+  MATCH_STATUS,
+  isForfeitStatus,
+  isPendingStatus,
+  toDisplayStatusWord,
+} from "../../constants/statusCodes";
 import { matchPath } from "../../utils/links";
 
 const LIGHT_INPUT_CLASS =
@@ -23,7 +30,21 @@ const LIGHT_INPUT_CLASS =
 // must match exactly — "ready"/"pending" were never valid codes. (The
 // "Initialized" row was capitalised in the DB; it has since been renamed to
 // lowercase "initialized" to match every other code.)
-const MATCH_STATUS_OPTIONS = ALL_STATUS_CODES;
+//
+// Plain `forfeit` is not offered (2026-11-28): it names no team, so it gives no
+// winner and blocks playoff resolution. `forfeit_teamA` / `forfeit_teamB` name
+// the team that forfeited. A match already stored as `forfeit` still shows it
+// (statusOptions below prepends a current value missing from this list).
+const MATCH_STATUS_OPTIONS = ALL_STATUS_CODES.filter((code) => code !== MATCH_STATUS.FORFEIT);
+
+// The label shown for a status code; the option value stays the stored code.
+function describeStatusOption(status, teamAName, teamBName) {
+  if (status === MATCH_STATUS.FORFEIT_TEAM_A) return `Forfeit: ${teamAName || "Team A"} forfeited`;
+  if (status === MATCH_STATUS.FORFEIT_TEAM_B) return `Forfeit: ${teamBName || "Team B"} forfeited`;
+  if (status === MATCH_STATUS.FORFEIT) return "Forfeit (team not recorded)";
+  const word = toDisplayStatusWord(status);
+  return word ? word[0].toUpperCase() + word.slice(1) : word;
+}
 // Keyed by the spirit_scores column, in WFDF order, with the shared wording.
 // This editor used to call `self_control` "Self-control" and list it last, so
 // a director changing "self-control" was changing the Fair-mindedness score
@@ -358,20 +379,30 @@ function normalizeMatchScore(value, label) {
   return score;
 }
 
-function buildCreateMediaLink(form) {
+// matches.media_provider / media_url / media_status / has_media are generated
+// from media_link.primary, so the Provider, URL and Status fields must be
+// written into media_link. The raw JSON box is pre-filled with the stored
+// value; it wins only when it was itself edited. Otherwise the fields are
+// merged into the stored JSON (before 2026-11-28 the pre-filled JSON always
+// won, so editing the fields had no effect).
+function buildCreateMediaLink(form, originalLink = null) {
   const rawJson = typeof form.mediaLinkJson === "string" ? form.mediaLinkJson.trim() : "";
+  const originalJson = originalLink ? JSON.stringify(originalLink, null, 2).trim() : "";
+  let base = null;
   if (rawJson) {
+    let parsed;
     try {
-      const parsed = JSON.parse(rawJson);
-      if (parsed === null || Array.isArray(parsed) || typeof parsed !== "object") {
-        throw new Error("Media link JSON must be an object.");
-      }
-      return parsed;
+      parsed = JSON.parse(rawJson);
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : "Media link JSON is invalid.", {
-        cause: err,
-      });
+      throw new Error("Media link JSON is invalid.", { cause: err });
     }
+    if (parsed === null || Array.isArray(parsed) || typeof parsed !== "object") {
+      throw new Error("Media link JSON must be an object.");
+    }
+    if (rawJson !== originalJson) {
+      return parsed;
+    }
+    base = parsed;
   }
 
   const provider = typeof form.mediaProvider === "string" ? form.mediaProvider.trim() : "";
@@ -379,11 +410,16 @@ function buildCreateMediaLink(form) {
   const status = typeof form.mediaStatus === "string" ? form.mediaStatus.trim() : "";
 
   if (!provider && !url && !status) {
-    return null;
+    if (!base) return null;
+    const rest = { ...base };
+    delete rest.primary;
+    return Object.keys(rest).length ? rest : null;
   }
 
   return {
+    ...(base || {}),
     primary: {
+      ...(base?.primary && typeof base.primary === "object" ? base.primary : {}),
       provider: provider || null,
       url: url || null,
       status: status || null,
@@ -655,6 +691,26 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
   const [editingMatch, setEditingMatch] = useState(null);
   const [editForm, setEditForm] = useState(() => createEmptyMatchEditForm());
   const [editError, setEditError] = useState("");
+  // The bracket game the match being edited is linked to, if any. A director
+  // changing its teams can keep them: playoff resolution otherwise replaces
+  // the teams of a game that has not started.
+  const [editBracketNode, setEditBracketNode] = useState(null);
+  useEffect(() => {
+    const matchId = editingMatch?.id;
+    setEditBracketNode(null);
+    if (!matchId) return undefined;
+    let ignore = false;
+    getBracketNodeForMatch(matchId)
+      .then((node) => {
+        if (!ignore) setEditBracketNode(node);
+      })
+      .catch(() => {
+        if (!ignore) setEditBracketNode(null);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [editingMatch?.id]);
   const [editSaving, setEditSaving] = useState(false);
   const [editDeleting, setEditDeleting] = useState(false);
   const [creatingMatch, setCreatingMatch] = useState(false);
@@ -1198,6 +1254,9 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
         // A confirmation belongs to the team that gave it, not to the slot.
         const side = field === "teamAId" ? "teamA" : "teamB";
         nextForm[`${side}Confirmed`] = false;
+        // A hand-picked team on a bracket game is kept by default (it is only
+        // acted on when the match is linked to a bracket game).
+        nextForm.keepBracketTeams = true;
         return nextForm;
       }
 
@@ -1320,7 +1379,7 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
             ? teamAConfirmation.at
             : teamBConfirmation.at)
         : null;
-      const mediaLink = buildCreateMediaLink(form);
+      const mediaLink = buildCreateMediaLink(form, editingMatch.media_link || null);
 
       await updateMatch(editingMatch.id, {
         divisionId: form.divisionId,
@@ -1343,6 +1402,37 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
         abbaPattern: form.abbaPattern,
         mediaLink,
       });
+
+      // Keep a director's teams on a bracket game that has not started: its
+      // sources become these fixed teams, so playoff resolution leaves them.
+      if (
+        editBracketNode?.id &&
+        form.keepBracketTeams &&
+        form.teamAId &&
+        form.teamBId &&
+        isPendingStatus(form.status) &&
+        !(
+          isNodePinned(editBracketNode) &&
+          editBracketNode.source_a?.teamId === form.teamAId &&
+          editBracketNode.source_b?.teamId === form.teamBId
+        )
+      ) {
+        try {
+          await pinBracketNodeTeams(editBracketNode.id, {
+            teamAId: form.teamAId,
+            teamAName: getTeamOptionName(teamOptions, form.teamAId, "Team A"),
+            teamBId: form.teamBId,
+            teamBName: getTeamOptionName(teamOptions, form.teamBId, "Team B"),
+          });
+        } catch (pinError) {
+          throw new Error(
+            `The match was saved, but its bracket game could not be set to keep these teams, so playoff resolution may change them. ${
+              pinError instanceof Error ? pinError.message : ""
+            }`.trim(),
+            { cause: pinError },
+          );
+        }
+      }
 
       const spiritEntries = [];
       if (spiritScoresA && form.teamAId) {
@@ -1602,7 +1692,11 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
                         <span
                           className={`inline-flex rounded-full border px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClass(match.status)}`}
                         >
-                          {match.status || "Unknown"}
+                          {match.status
+                            ? isForfeitStatus(match.status)
+                              ? "Forfeit"
+                              : toDisplayStatusWord(match.status)
+                            : "Unknown"}
                         </span>
                       </td>
                       <td className="whitespace-nowrap border-l border-[var(--sc-surface-light-border)]/60 px-2 py-1.5 text-right font-medium text-[var(--sc-surface-light-ink)]">
@@ -1831,7 +1925,11 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
                 >
                   {createStatusOptions.map((status) => (
                     <option key={status} value={status}>
-                      {status}
+                      {describeStatusOption(
+                        status,
+                        teamOptions.find((team) => team.id === createForm.teamAId)?.name,
+                        teamOptions.find((team) => team.id === createForm.teamBId)?.name,
+                      )}
                     </option>
                   ))}
                 </select>
@@ -2178,7 +2276,11 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
                 >
                   {statusOptions.map((status) => (
                     <option key={status} value={status}>
-                      {status}
+                      {describeStatusOption(
+                        status,
+                        teamOptions.find((team) => team.id === normalizedEditForm.teamAId)?.name,
+                        teamOptions.find((team) => team.id === normalizedEditForm.teamBId)?.name,
+                      )}
                     </option>
                   ))}
                 </select>
@@ -2258,6 +2360,35 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
                   />
                 </label>
               </div>
+              {editBracketNode && isPendingStatus(normalizedEditForm.status) ? (
+                <div className="col-span-full rounded-lg border border-[var(--sc-surface-light-border)] px-3 py-2 text-sm text-[var(--sc-surface-light-ink)]">
+                  {isNodePinned(editBracketNode) &&
+                  editBracketNode.source_a?.teamId === normalizedEditForm.teamAId &&
+                  editBracketNode.source_b?.teamId === normalizedEditForm.teamBId ? (
+                    <p>
+                      This is {editBracketNode.name || "a bracket game"}
+                      {editBracketNode.bracket?.name ? ` in ${editBracketNode.bracket.name}` : ""}. Its teams are fixed,
+                      so playoff resolution will not change them.
+                    </p>
+                  ) : (
+                    <label className="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={Boolean(normalizedEditForm.keepBracketTeams)}
+                        onChange={(event) => handleEditField("keepBracketTeams", event.target.checked)}
+                        disabled={!normalizedEditForm.teamAId || !normalizedEditForm.teamBId}
+                      />
+                      <span>
+                        Keep these teams. This is {editBracketNode.name || "a bracket game"}
+                        {editBracketNode.bracket?.name ? ` in ${editBracketNode.bracket.name}` : ""}, and playoff
+                        resolution replaces the teams of a game that has not started. Ticked, the game is set to these
+                        two teams and resolution leaves it alone. To undo, set its sources again on Playoff structure.
+                      </span>
+                    </label>
+                  )}
+                </div>
+              ) : null}
               <label className="block">
                 <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Starting team</span>
                 <select

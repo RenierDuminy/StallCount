@@ -9,6 +9,8 @@ import { CAPTAIN_ACCESS_PERMISSIONS } from "../utils/accessControl";
 import { filterByScope } from "../utils/roleScope";
 import CaptainMatchesPanel from "./captain/CaptainMatchesPanel";
 import CaptainRosterPanel from "./captain/CaptainRosterPanel";
+import { describeCaptainError } from "../services/captainService";
+import { useAuth } from "../context/AuthContext";
 
 // Keys kept from the single-purpose roster page so a returning captain lands on
 // the same event and team.
@@ -68,6 +70,10 @@ const TAB_KEYS = new Set(TABS.map((tab) => tab.key));
  * (Roster tab). The event/team picker is shared by both tabs.
  */
 export default function CaptainPage() {
+  const { rolesError, rolesLoading, refreshRoles, roleCatalog } = useAuth();
+  // The catalog is never empty when it loads; empty means the read failed
+  // (AuthContext stores [] on failure), which also reads as "no access".
+  const roleCatalogFailed = Array.isArray(roleCatalog) && roleCatalog.length === 0;
   const [events, setEvents] = useState([]);
   const [eventTeams, setEventTeams] = useState([]);
   const [eventTeamsLoading, setEventTeamsLoading] = useState(false);
@@ -79,7 +85,9 @@ export default function CaptainPage() {
   const previousEventIdRef = useRef(selectedEventId);
 
   useEffect(() => {
-    getEventsList(50)
+    // The list is filtered to the captain's own events below; a wide read keeps
+    // an older event the captain still holds from falling off the end.
+    getEventsList(200)
       .then((data) => setEvents(data ?? []))
       .catch(() => setEvents([]));
   }, []);
@@ -133,6 +141,14 @@ export default function CaptainPage() {
     }
   }, [scopeResolved, eventTeamsLoading, availableTeams, selectedTeamId, setSelectedTeamId]);
 
+  // A captain usually has one event: pick it for them, as the team below.
+  useEffect(() => {
+    if (!scopeResolved || selectedEventId) return;
+    if (availableEvents.length === 1) {
+      setSelectedEventId(String(availableEvents[0].id));
+    }
+  }, [scopeResolved, selectedEventId, availableEvents, setSelectedEventId]);
+
   // A captain usually manages one team, so pick it for them.
   useEffect(() => {
     if (!scopeResolved || eventTeamsLoading || selectedTeamId) return;
@@ -165,7 +181,7 @@ export default function CaptainPage() {
       .catch((err) => {
         if (isCancelled) return;
         setEventTeams([]);
-        setEventTeamsError(err.message || "Unable to load event teams.");
+        setEventTeamsError(describeCaptainError(err, "Loading the event's teams"));
       })
       .finally(() => {
         if (!isCancelled) setEventTeamsLoading(false);
@@ -206,6 +222,32 @@ export default function CaptainPage() {
       <SectionShell as="main" className="space-y-4 py-3 sm:space-y-6 sm:py-5">
         {!scopeResolved ? (
           <p className="px-1 text-sm text-ink-muted">Checking access...</p>
+        ) : rolesError || roleCatalogFailed ? (
+          // A failed role load leaves the role list empty, which would read
+          // as "no team access". Say what actually happened, with a retry.
+          <section className="space-y-3 rounded-xl border border-border/80 border-l-4 border-l-warning-border bg-[rgba(15,37,31,0.38)] p-4 sm:p-5">
+            <SectionHeader title="We couldn't check your access" />
+            <p className="text-sm text-ink-muted">
+              Your team access could not be loaded, usually because of a weak connection. Your access has not
+              changed.
+            </p>
+            <button
+              type="button"
+              className="sc-button w-fit"
+              onClick={() => {
+                // AuthContext can re-read the roles but not the catalog, so a
+                // failed catalog is fetched again by reloading the page.
+                if (roleCatalogFailed) {
+                  window.location.reload();
+                  return;
+                }
+                refreshRoles?.().catch(() => {});
+              }}
+              disabled={rolesLoading}
+            >
+              {rolesLoading ? "Checking..." : "Try again"}
+            </button>
+          </section>
         ) : hasNoTeamAccess ? (
           <section className="space-y-3 rounded-xl border border-border/80 border-l-4 border-l-warning-border bg-[rgba(15,37,31,0.38)] p-4 sm:p-5">
             <SectionHeader title="No team access yet" />

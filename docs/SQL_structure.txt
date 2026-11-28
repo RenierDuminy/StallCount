@@ -1,6 +1,7 @@
 -- WARNING: This schema is for context only and is not meant to be run.
 -- Table order and constraints may not be valid for execution.
 -- Generated 2026-11-08 from the live database (docs/db-export.sql).
+-- Checked against the live database 2026-11-28 (same tables, columns, types and keys).
 
 CREATE TABLE public.abba_line (
   line text NOT NULL,
@@ -175,7 +176,7 @@ CREATE TABLE public.match_events (
   id smallint NOT NULL DEFAULT nextval('event_types_id_seq'::regclass),
   code text NOT NULL,
   description text,
-  CONSTRAINT event_types_pkey PRIMARY KEY (id),
+  CONSTRAINT match_events_pkey PRIMARY KEY (id),
   CONSTRAINT event_types_code_key UNIQUE (code)
 );
 CREATE TABLE public.match_logs (
@@ -258,7 +259,7 @@ CREATE TABLE public.player (
   description text,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   has_birthday boolean GENERATED ALWAYS AS ((birthday IS NOT NULL)) STORED,
-  CONSTRAINT players_pkey PRIMARY KEY (id),
+  CONSTRAINT player_pkey PRIMARY KEY (id),
   CONSTRAINT players_gender_code_fkey FOREIGN KEY (gender_code) REFERENCES genders(code)
 );
 CREATE TABLE public.player_match_stats (
@@ -286,7 +287,7 @@ CREATE TABLE public.player_statistics (
   blocks smallint NOT NULL DEFAULT '0'::smallint,
   turnovers smallint NOT NULL DEFAULT '0'::smallint,
   player_id uuid NOT NULL,
-  CONSTRAINT players_statistics_pkey PRIMARY KEY (player_id),
+  CONSTRAINT player_statistics_pkey PRIMARY KEY (player_id),
   CONSTRAINT players_statistics_player_id_fkey FOREIGN KEY (player_id) REFERENCES player(id)
 );
 CREATE TABLE public.playoff_resolve_requests (

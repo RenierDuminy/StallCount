@@ -51,11 +51,15 @@ export const SUPABASE_SCOREKEEPER_BACKEND = {
     return (data || []).map((row) => row.line);
   },
 
-  /** Live events this user may score, or [] when roles are not loaded yet. */
-  async listEvents(roles) {
+  /**
+   * Live events this user may score, or [] when roles are not loaded yet.
+   * `forceRefresh` (the setup Refresh button) reads the server instead of the
+   * cache; the default call is unchanged.
+   */
+  async listEvents(roles, options = {}) {
     if (!Array.isArray(roles)) return [];
     const [data, roleCatalog] = await Promise.all([
-      getEventsList(12, { status: "live" }),
+      getEventsList(12, options.forceRefresh ? { status: "live", forceRefresh: true } : { status: "live" }),
       getRoleCatalog(),
     ]);
     const accessibleEventIds = getAccessibleScorekeeperEventIds(roles, roleCatalog);

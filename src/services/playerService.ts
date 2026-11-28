@@ -87,7 +87,8 @@ function normalizePlayerWriteError(error: unknown, fallback: string) {
     normalized.includes("row-level security") &&
     normalized.includes("player")
   ) {
-    return "Your account cannot create or update `public.player` rows. Ask an admin to grant `player_insert` / `player_update` (or `admin_override`) for your role scope.";
+    // Shown to captains as well as staff: plain words, no table or permission keys.
+    return "You don't have permission to add or change this player. Ask your tournament director to check your access for this team.";
   }
 
   return message || fallback;
@@ -104,7 +105,7 @@ function normalizeRosterWriteError(error: unknown, fallback: string) {
     normalized.includes("row-level security") &&
     normalized.includes("team_roster")
   ) {
-    return "Your account cannot modify `public.team_roster` rows. Ask an admin to grant `roster_insert` / `roster_update` / `roster_delete` (or `admin_override`) for your event scope.";
+    return "You don't have permission to change this team's roster. Ask your tournament director to check your access for this team.";
   }
 
   return message || fallback;

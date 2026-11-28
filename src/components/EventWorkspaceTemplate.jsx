@@ -9,7 +9,12 @@ import {
 } from "./ui/primitives";
 import { StandardEventMatchCard } from "./StandardEventMatchCard";
 import CalendarSubscribeButton from "./CalendarSubscribeButton";
-import { isForfeitStatus } from "../constants/statusCodes";
+import {
+  MATCH_STATUS,
+  isForfeitStatus,
+  isInProgressStatus,
+  toDisplayStatusWord,
+} from "../constants/statusCodes";
 import {
   StandardStandingsLegend,
   StandardStandingsTable,
@@ -128,10 +133,17 @@ const formatScheduleDayLabel = (value) => {
   });
 };
 
+// An unresolved playoff slot has no team yet: "TBC", never a made-up name.
 const formatMatchup = (match) => {
-  const teamA = match?.team_a?.name || "Team A";
-  const teamB = match?.team_b?.name || "Team B";
+  const teamA = match?.team_a?.name || "TBC";
+  const teamB = match?.team_b?.name || "TBC";
   return `${teamA} vs ${teamB}`;
+};
+
+// The live tag's wording for a match under way, or null.
+const getLiveLabel = (match) => {
+  if (!isInProgressStatus(match?.status)) return null;
+  return (match.status || "").toString().trim().toLowerCase() === MATCH_STATUS.HALFTIME ? "Halftime" : "Live";
 };
 
 const formatScoreLine = (match) => {
@@ -148,12 +160,14 @@ const formatMatchStatus = (status, fallback = "Scheduled", match = null) => {
   const normalized = (status || "").toString().trim().toLowerCase();
   if (!normalized) return fallback;
   if (normalized === "forfeit_teama") {
-    return `${match?.team_a?.name || "Team A"} forfeited`;
+    return `${match?.team_a?.name || "TBC"} forfeited`;
   }
   if (normalized === "forfeit_teamb") {
-    return `${match?.team_b?.name || "Team B"} forfeited`;
+    return `${match?.team_b?.name || "TBC"} forfeited`;
   }
-  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+  // Stored codes keep US spelling (`canceled`); the card shows UK English.
+  const word = toDisplayStatusWord(normalized);
+  return word.charAt(0).toUpperCase() + word.slice(1);
 };
 
 // Size the match-card grid by available width, not by how many matches the day
@@ -428,8 +442,8 @@ export default function EventWorkspaceTemplate({
   const venuesByCity = useMemo(() => {
     const cityMap = new Map();
     sortedVenues.forEach((venue) => {
-      const cityLabel = venue.city?.trim() || "City TBD";
-      const locationLabel = venue.location?.trim() || "Location TBD";
+      const cityLabel = venue.city?.trim() || "City TBC";
+      const locationLabel = venue.location?.trim() || "Location TBC";
       const nameLabel = venue.name?.trim() || "Venue";
 
       if (!cityMap.has(cityLabel)) {
@@ -462,7 +476,7 @@ export default function EventWorkspaceTemplate({
   // apart, or the single one has a real name.
   const showLocationHeadings =
     venuesByCity.reduce((total, city) => total + city.locations.length, 0) > 1 ||
-    venuesByCity.some((city) => city.locations.some((location) => location.locationLabel !== "Location TBD"));
+    venuesByCity.some((city) => city.locations.some((location) => location.locationLabel !== "Location TBC"));
 
   // Bracket lookups let node source labels resolve to human names ("Pool A
   // #1", "Winner of Quarterfinal 1") instead of raw ids.
@@ -514,6 +528,7 @@ export default function EventWorkspaceTemplate({
         score={showScore ? formatScoreLine(match) : null}
         status={formatMatchStatus(match.status, showScore ? "Final" : "Scheduled", match)}
         phase={isForfeitStatus(match.status) ? "forfeit" : undefined}
+        liveLabel={getLiveLabel(match)}
       />
     );
   };
@@ -901,6 +916,7 @@ export default function EventWorkspaceTemplate({
                                   ? "forfeit"
                                   : undefined
                               }
+                              liveLabel={getLiveLabel(match)}
                             />
                           );
                         })}

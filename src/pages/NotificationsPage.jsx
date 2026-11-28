@@ -19,6 +19,7 @@ import {
 } from "../services/subscriptionService";
 import { Panel, SectionHeader, SectionShell, Chip, Field, Input, Select } from "../components/ui/primitives";
 import { MATCH_STATUS } from "../constants/statusCodes";
+import { isIOSDevice, isStandaloneApp } from "../utils/installEnvironment";
 import {
   TARGET_TYPE_OPTIONS,
   getDefaultTopics,
@@ -38,6 +39,9 @@ import { matchPath } from "../utils/links";
 // `initialized` is a match set up in the console moments before kick-off;
 // leaving it out would hide a match during exactly the minute people look for it.
 const FOLLOWABLE_EVENT_STATUSES = [MATCH_STATUS.SCHEDULED, MATCH_STATUS.LIVE];
+
+// The browser's permission state in words ("default" means not asked yet).
+const PUSH_PERMISSION_WORDS = { granted: "Allowed", denied: "Blocked", default: "Off" };
 const FOLLOWABLE_MATCH_STATUSES = [
   MATCH_STATUS.SCHEDULED,
   MATCH_STATUS.INITIALIZED,
@@ -319,8 +323,8 @@ export default function NotificationsPage() {
 
   const formatMatchChoiceLabel = useCallback((match) => {
     if (!match) return "";
-    const teamA = match.team_a?.name || match.team_a?.short_name || "Team A";
-    const teamB = match.team_b?.name || match.team_b?.short_name || "Team B";
+    const teamA = match.team_a?.name || match.team_a?.short_name || "TBC";
+    const teamB = match.team_b?.name || match.team_b?.short_name || "TBC";
     return `${teamA} vs ${teamB}`;
   }, []);
 
@@ -855,16 +859,28 @@ export default function NotificationsPage() {
                 </div>
                 <div className="border-l-4 border-l-border-strong bg-surface-muted/50 px-3 py-2 text-right">
                   <p className="font-semibold uppercase tracking-wide text-ink-muted">Push</p>
-                  <p className="font-semibold text-ink">{pushState.enabled ? "On" : pushState.permission}</p>
+                  <p className="font-semibold text-ink">
+                    {pushState.enabled ? "On" : PUSH_PERMISSION_WORDS[pushState.permission] || "Off"}
+                  </p>
                 </div>
               </div>
             </div>
 
             <section className="space-y-2">
 
-              {!pushState.supported ? (
+              {!pushState.supported && isIOSDevice() && !isStandaloneApp() ? (
+                // iPhone and iPad give alerts only to the installed app (iOS 16.4+),
+                // so a Safari tab is told how to install, not that it is unsupported.
+                <div className="space-y-2 border border-border bg-surface-muted/50 px-3 py-2 text-sm text-ink">
+                  <p className="font-semibold">Add StallCount to your Home Screen to get alerts</p>
+                  <p className="text-ink-muted">
+                    On iPhone and iPad, alerts work in the installed app. Tap Share, then Add to Home Screen, then
+                    open StallCount from your Home Screen and turn alerts on here.
+                  </p>
+                </div>
+              ) : !pushState.supported ? (
                 <div className="border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-                  Push notifications are not supported in this browser.
+                  This browser cannot show alerts. Try Chrome, Edge, Firefox or Safari on a recent version.
                 </div>
               ) : pushState.permission === "denied" ? (
                 <div className="border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">

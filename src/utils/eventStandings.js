@@ -439,7 +439,7 @@ const buildFormEntry = (match, teamId) => {
   return {
     outcome,
     title: `${FORM_OUTCOME_LABELS[outcome]}${hasScore ? ` ${teamScore}-${oppScore}` : ""} vs ${
-      opponent?.short_name || opponent?.name || "TBD"
+      opponent?.short_name || opponent?.name || "TBC"
     }`,
   };
 };

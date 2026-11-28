@@ -6,6 +6,7 @@ import { usePageMeta, withSiteName } from "../utils/pageMeta";
 import { Card, Field, Panel, SectionHeader, SectionShell, Select } from "../components/ui/primitives";
 import { getEventsList } from "../services/leagueService";
 import { isPastEvent } from "../utils/eventStandings";
+import { describePublicError } from "../utils/errorMessages";
 
 const parseEventRules = (rawRules) => {
   if (!rawRules) return null;
@@ -21,9 +22,9 @@ const parseEventRules = (rawRules) => {
 };
 
 const formatDate = (value) => {
-  if (!value) return "TBD";
+  if (!value) return "TBC";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "TBD";
+  if (Number.isNaN(date.getTime())) return "TBC";
   return date.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
 };
 
@@ -37,15 +38,22 @@ const RULE_KEY_LABELS = {
   timeCapTargetMode: "Time cap target",
   hardCap: "Hard cap",
   minutesAfterTimeCap: "Minutes after the time cap",
-  hardCapMinutes: "Time cap (min, older key)",
-  softCapMinutes: "Cap (min from kick-off, retired key)",
-  softCapMode: "Cap target (retired key)",
-  softCapEndMode: "Cap end mode (retired key)",
-  timeCapEndMode: "Time cap end mode (retired key)",
+  // Old events store the time cap here.
+  hardCapMinutes: "Time cap (min)",
   halftimeCapMinutes: "Halftime cap (min)",
   halftimeCapTargetMode: "Halftime cap target",
-  halftimeCapEndMode: "Halftime cap end mode (retired key)",
 };
+
+// Retired keys the console ignores (CLAUDE.md, Cap handling). They are left out
+// of the list, since they no longer describe how the event plays; the raw JSON
+// below still shows everything stored.
+const RETIRED_RULE_KEYS = new Set([
+  "softCapMinutes",
+  "softCapMode",
+  "softCapEndMode",
+  "timeCapEndMode",
+  "halftimeCapEndMode",
+]);
 
 const RULE_VALUE_LABELS = {
   addOneToHighest: "Highest score + 1",
@@ -116,9 +124,11 @@ function RulesIndentedList({ value, eventName }) {
       <li key={key} className="relative space-y-1 pl-4 before:absolute before:top-0 before:bottom-0 before:left-0 before:w-px before:bg-border/80 after:absolute after:top-3 after:left-0 after:h-px after:w-3 after:bg-border">
         {label ? <p className={headingClassByDepth(depth)}>{formatRuleKey(label)}</p> : null}
         <ul className="relative space-y-1 border-l-2 border-border pl-3 before:absolute before:top-0 before:bottom-0 before:-left-[3px] before:w-px before:bg-border/60">
-          {Object.entries(node).map(([childKey, childValue]) =>
-            renderRuleNode(childKey, childValue, [...path, label || "object"], depth + 1),
-          )}
+          {Object.entries(node)
+            .filter(([childKey]) => !RETIRED_RULE_KEYS.has(childKey))
+            .map(([childKey, childValue]) =>
+              renderRuleNode(childKey, childValue, [...path, label || "object"], depth + 1),
+            )}
         </ul>
       </li>
     );
@@ -174,7 +184,7 @@ export default function EventRulesPage() {
         }
       } catch (err) {
         if (!ignore) {
-          setError(err instanceof Error ? err.message : "Unable to load events.");
+          setError(describePublicError(err, "the events"));
         }
       } finally {
         if (!ignore) {
@@ -214,8 +224,8 @@ export default function EventRulesPage() {
       <div className="sc-theme-band">
         <SectionShell as="header" className="space-y-4 py-4 sm:py-6">
           <SectionHeader
-            title="Full ruleset by event"
-            description="Inspect the exact rules payload configured on each event."
+            title="Event rules"
+            description="The match rules each event plays under: game length, caps, timeouts, halftime and mixed ratio."
             action={
               <Field className="w-full max-w-xs" label="Select event" htmlFor="event-rules-filter">
                 <Select
@@ -269,7 +279,7 @@ export default function EventRulesPage() {
         ) : null}
 
         {error && (
-          <Card variant="muted" className="border border-rose-300/30 p-4 text-sm text-rose-700">
+          <Card variant="muted" className="p-4 text-sm text-ink-muted">
             {error}
           </Card>
         )}

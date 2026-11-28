@@ -26,14 +26,17 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="StallCount" />
-    <meta property="og:image" content="/assets/stallcount-logo.png" />
+    <!-- Absolute: link-preview scrapers ignore a relative image or URL. Shared
+         match, team and event links get their own tags from /api/og. -->
+    <meta property="og:url" content="https://stallcount.vercel.app/" />
+    <meta property="og:image" content="https://stallcount.vercel.app/assets/stallcount-logo.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="StallCount | Live Ultimate Frisbee Scoring" />
     <meta
       name="twitter:description"
       content="StallCount provides live Ultimate Frisbee scoring, event tracking, and team updates."
     />
-    <meta name="twitter:image" content="/assets/stallcount-logo.png" />
+    <meta name="twitter:image" content="https://stallcount.vercel.app/assets/stallcount-logo.png" />
     <!-- Satoshi (Fontshare), used by the home page. -->
     <link rel="preconnect" href="https://api.fontshare.com" />
     <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />

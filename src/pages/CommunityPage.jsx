@@ -159,7 +159,7 @@ function RowList({ rows }) {
   return (
     <ul className="divide-y divide-white/15 border-y border-white/15">
       {rows.map((row) => (
-        <li key={row.key ?? row.title} className="py-3 sm:grid sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-x-4">
+        <li key={row.key ?? row.title} className="py-3 sm:grid sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-x-4 xl:grid-cols-[16rem_minmax(0,1fr)] xl:gap-x-6">
           <p className="font-semibold text-ink">{row.title}</p>
           <div className="mt-1 sm:mt-0">
             {row.meta ? <p className="text-sm font-medium text-ink/75">{row.meta}</p> : null}
@@ -235,19 +235,19 @@ export default function CommunityPage() {
   return (
     <div className="pb-16 text-ink">
       <SectionShell as="main" className="py-6 sm:py-10">
-        <header className="max-w-3xl">
+        <header>
           <h1 className="text-3xl font-bold leading-tight text-ink sm:text-4xl">Community</h1>
-          <p className="mt-3 text-base leading-relaxed text-ink/85">
+          <p className="mt-3 max-w-3xl text-base leading-relaxed text-ink/85">
             A guide to ultimate in South Africa: who runs the sport, where to play, the rules, the season, and
             where to follow along.
           </p>
         </header>
 
-        <Card as="section" aria-labelledby="scrimmage-heading" className="mt-8 max-w-3xl p-5 sm:p-6">
+        <Card as="section" aria-labelledby="scrimmage-heading" className="mt-8 p-5 sm:p-6">
           <h2 id="scrimmage-heading" className="text-xl font-semibold text-ink">
             Scoring a pickup game
           </h2>
-          <p className="mt-2 text-base leading-relaxed text-ink/85">
+          <p className="mt-2 max-w-3xl text-base leading-relaxed text-ink/85">
             Want match statistics for an unofficial match? StallCount&rsquo;s scrimmage console scores a game without any event setup. Enter the two rosters, set
             the rules, and track points, timeouts and halftime. It works offline on the field and produces a PDF
             match report and a match data file at the end.
@@ -257,7 +257,7 @@ export default function CommunityPage() {
           </Link>
         </Card>
 
-        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[13rem_minmax(0,48rem)] lg:gap-12">
+        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12">
           <nav aria-label="On this page" className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
             <h2 className="text-sm font-semibold text-ink">On this page</h2>
             <ol className="mt-1 text-base lg:text-sm">

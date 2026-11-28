@@ -29,6 +29,10 @@ export function StandardEventMatchCard({
   scheduledVenueNameOnly = true,
   compact = true,
   linkCard = true,
+  // "Live" / "Halftime" for a match under way: the home page's live tag is
+  // shown before the time (and on its own when the eyebrow is hidden), in
+  // place of the corner dot. No score is shown.
+  liveLabel = null,
 }) {
   const matchHref = match?.id ? matchPath(match.id) : null;
   const shouldLinkCard = linkCard && matchHref;
@@ -43,6 +47,18 @@ export function StandardEventMatchCard({
       />
     ) : null;
   const resolvedTrailing = trailing === undefined ? null : trailing;
+  const plainEyebrow = hideEyebrow ? "" : eyebrow || match?.event?.name || "Match";
+  const resolvedEyebrow = liveLabel ? (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span className="home-tag is-live is-compact normal-case tracking-normal">
+        <span className="home-live-dot" aria-hidden="true" />
+        {liveLabel}
+      </span>
+      {plainEyebrow}
+    </span>
+  ) : (
+    plainEyebrow
+  );
 
   return (
     // Flex column + grow: when a grid row is taller than this card (a sibling
@@ -56,7 +72,8 @@ export function StandardEventMatchCard({
           shouldLinkCard ? "cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sc-accent)]/50" : "",
           className,
         )}
-        eyebrow={hideEyebrow ? "" : eyebrow || match?.event?.name || "Match"}
+        eyebrow={resolvedEyebrow}
+        hideLiveDot={Boolean(liveLabel)}
         title={title}
         venue={match?.venue}
         meta={meta}
@@ -82,7 +99,7 @@ export function StandardEventMatchCard({
             "pointer-events-none absolute z-10 flex items-start gap-1.5",
             compact ? "right-2.5 top-2.5" : "right-4 top-4",
             // Leave room for the live dot that sits in this corner.
-            !overlayMediaButton && /live/i.test(`${status || ""}`) ? "pr-4" : "",
+            !overlayMediaButton && !liveLabel && /live/i.test(`${status || ""}`) ? "pr-4" : "",
           )}
         >
           {cornerLabel ? (

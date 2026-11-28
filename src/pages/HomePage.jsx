@@ -22,6 +22,7 @@ import {
   getHomeStreamingSummaryKey,
 } from "../services/homeSummaryService";
 import { useCachedQuery } from "../hooks/useCachedQuery";
+import { describePublicError } from "../utils/errorMessages";
 import { useHomeLiveRefresh } from "../hooks/useHomeLiveRefresh";
 import usePersistentState from "../hooks/usePersistentState";
 import {
@@ -36,6 +37,8 @@ import {
 } from "../constants/statusCodes";
 import { HomeEventList } from "./home/HomeEventList";
 import { HomeFeaturedMatch } from "./home/HomeFeaturedMatch";
+import { HomeLiveMiniCard } from "./home/HomeLiveMiniCard";
+import { buildSimulatedLiveMatches, readSimulateLiveSlug, useSimulationCycle } from "./home/homeLiveSimulation";
 import { HomeAgendaList, HomeResultList, HomeWatchList } from "./home/HomeMatchLists";
 import { HomeQuickLinks } from "./home/HomeQuickLinks";
 import { HomeNotice, HomeSectionHeader, HomeSkeleton } from "./home/HomeSectionHeader";
@@ -44,6 +47,7 @@ import { HomeYourTeams } from "./home/HomeYourTeams";
 import { HomeNotificationsPromo } from "./home/HomeNotificationsPromo";
 import {
   buildMatchLink,
+  compareByLoggedStart,
   compareByStartTime,
   formatMatchup,
   isMatchFinal,
@@ -52,6 +56,8 @@ import {
 } from "./home/homeFormat";
 
 const FINISHED_STATUSES = new Set(CONCLUDED_STATUSES);
+// Compact cards beside the lead card on a wide screen (two rows of two).
+const HERO_SIDE_SLOTS = 4;
 const MAX_MY_TEAMS = 2;
 const MAX_MY_MATCHES = 3;
 const MAX_MY_PLAYERS = 3;
@@ -228,6 +234,15 @@ export default function HomePage() {
     { ttlMs: HOME_HERO_SUMMARY_CACHE_TTL_MS },
   );
 
+  // DEV ONLY: ?simulateLive=<event slug> replaces the open matches with that
+  // event's first round, shown as live with made-up scores (homeLiveSimulation.js).
+  const simulateLiveSlug = useMemo(() => readSimulateLiveSlug(), []);
+  const simulationQuery = useCachedQuery(
+    simulateLiveSlug ? `dev:simulate-live:${window.location.search}` : null,
+    () => buildSimulatedLiveMatches(simulateLiveSlug),
+    { ttlMs: 0, enabled: Boolean(simulateLiveSlug), refetchOnFocus: false },
+  );
+
   // The welcome band shows the site-wide counts, which come from the same
   // summary as the events list — so while it is up, fetch now rather than
   // waiting for the events section to scroll into view.
@@ -277,17 +292,18 @@ export default function HomePage() {
 
   // A failed refresh keeps the last good data on screen; the error only shows
   // when there is nothing else to show.
+  // Worded for a visitor (describePublicError): no internal keys or driver text.
   const error = heroQuery.data
     ? null
     : heroQuery.error
-      ? heroQuery.error.message || "Unable to load league data."
+      ? describePublicError(heroQuery.error, "the latest matches")
       : null;
   const belowFoldFailures = belowFoldQuery.data?.failures ?? [];
   const belowFoldError =
     belowFoldQuery.error && !belowFoldQuery.data
-      ? belowFoldQuery.error.message || "Unable to load event data."
+      ? describePublicError(belowFoldQuery.error, "the events")
       : belowFoldFailures.length > 0
-        ? `Unable to load ${belowFoldFailures.map((failure) => failure.key).join(", ")}. Please refresh and try again.`
+        ? "Some event details could not be loaded. Please refresh to try again."
         : null;
 
 
@@ -327,7 +343,7 @@ export default function HomePage() {
       })
       .catch((err) => {
         if (!ignore) {
-          setPersonalizedError(err?.message || "Unable to load your personal data.");
+          setPersonalizedError(describePublicError(err, "your notifications"));
         }
       })
       .finally(() => {
@@ -550,9 +566,13 @@ export default function HomePage() {
   // Matches on closed events are dropped here rather than at each call site, so
   // the hero and "Coming up" agree — a match left in `scheduled` on a
   // wrapped-up event should not be featured anywhere on the landing page.
+  const simulatedMatches = useSimulationCycle(simulationQuery.data);
   const safeOpenMatches = useMemo(
-    () => (openMatches ?? []).filter((match) => !isMatchFromClosedEvent(match)),
-    [openMatches],
+    () =>
+      simulatedMatches?.length
+        ? simulatedMatches
+        : (openMatches ?? []).filter((match) => !isMatchFromClosedEvent(match)),
+    [openMatches, simulatedMatches],
   );
   const safeLiveEvents = useMemo(() => liveEvents ?? [], [liveEvents]);
 
@@ -567,7 +587,11 @@ export default function HomePage() {
   }, [safeLiveEvents]);
 
   const liveHeroMatches = useMemo(() => {
-    return safeOpenMatches.filter((match) => isMatchLive(match?.status)).sort(compareByStartTime);
+    // A match with a stream or video leads, then the longest-running match.
+    const hasWatchable = (match) => (hasMatchMedia(match) || Boolean(match?.has_media) ? 0 : 1);
+    return safeOpenMatches
+      .filter((match) => isMatchLive(match?.status))
+      .sort((a, b) => hasWatchable(a) - hasWatchable(b) || compareByLoggedStart(a, b));
   }, [safeOpenMatches]);
 
   const liveNowMatch = liveHeroMatches[0] || null;
@@ -605,7 +629,25 @@ export default function HomePage() {
     () => (heroIsLive ? liveHeroMatches : nextMatchCandidate ? [nextMatchCandidate] : []),
     [heroIsLive, liveHeroMatches, nextMatchCandidate],
   );
-  const showMultiLiveHero = heroFeaturedMatches.length > 1;
+
+  // On a wide screen the space beside the lead card holds compact cards: the
+  // other live matches, topped up with the next scheduled ones so it is never
+  // left empty. A scheduled match shown there leaves the list below.
+  const heroSideMatches = useMemo(() => {
+    const others = heroFeaturedMatches.slice(1);
+    if (!isWideHome || others.length >= HERO_SIDE_SLOTS) return others;
+    const shownIds = new Set(heroFeaturedMatches.map((match) => match?.id));
+    const now = Date.now();
+    const scheduled = safeOpenMatches
+      .filter((match) => !shownIds.has(match?.id) && !isMatchLive(match?.status))
+      .filter((match) => !FINISHED_STATUSES.has((match?.status || "").toLowerCase()))
+      .filter((match) => {
+        const startTime = toTime(match?.start_time);
+        return startTime !== null && startTime > now;
+      })
+      .sort(compareByStartTime);
+    return [...others, ...scheduled.slice(0, HERO_SIDE_SLOTS - others.length)];
+  }, [heroFeaturedMatches, isWideHome, safeOpenMatches]);
 
   // Everything open that isn't already featured above, live first, then by
   // kick-off. Grouped by day at render time.
@@ -615,7 +657,9 @@ export default function HomePage() {
   // with last week's fixtures is exactly what confuses a first-time visitor.
   // Those stay visible on /matches; live matches are never dropped.
   const comingUpMatches = useMemo(() => {
-    const featuredIds = new Set(heroFeaturedMatches.map((match) => match?.id).filter(Boolean));
+    const featuredIds = new Set(
+      [...heroFeaturedMatches, ...heroSideMatches].map((match) => match?.id).filter(Boolean),
+    );
     const staleBefore = Date.now() - STALE_FIXTURE_MS;
     const remaining = safeOpenMatches.filter((match) => !featuredIds.has(match?.id));
     const live = remaining.filter((match) => isMatchLive(match.status)).sort(compareByStartTime);
@@ -627,7 +671,7 @@ export default function HomePage() {
       })
       .sort(compareByStartTime);
     return [...live, ...upcoming].slice(0, homeLimits.upcomingMatches);
-  }, [heroFeaturedMatches, homeLimits.upcomingMatches, safeOpenMatches]);
+  }, [heroFeaturedMatches, heroSideMatches, homeLimits.upcomingMatches, safeOpenMatches]);
 
   const activeEvents = useMemo(
     () => filterEventsByStatusGroup(safeEvents, "active").slice(0, homeLimits.activeEvents),
@@ -688,9 +732,11 @@ export default function HomePage() {
         setHeroActionStatus("Link copied.");
         return;
       }
-      throw new Error("Share not supported in this browser.");
+      setHeroActionStatus("Sharing is not available here. Copy the address from your browser instead.");
     } catch (err) {
-      setHeroActionStatus(err?.message || "Unable to share link.");
+      // Closing the share sheet is not a failure.
+      if (err?.name === "AbortError") return;
+      setHeroActionStatus("Couldn't share the link. Copy the address from your browser instead.");
     }
   }
 
@@ -707,22 +753,39 @@ export default function HomePage() {
       <HomeSectionHeader
         id="home-live-title"
         title={heroIsLive ? "Live now" : "Up next"}
-        live={heroIsLive}
-        count={showMultiLiveHero ? heroFeaturedMatches.length : undefined}
       />
       {loading && heroFeaturedMatches.length === 0 ? (
         <HomeSkeleton rows={2} />
       ) : heroFeaturedMatches.length > 0 ? (
-        <div className={showMultiLiveHero ? "home-feature-grid" : undefined}>
-          {heroFeaturedMatches.map((match) => (
-            <HomeFeaturedMatch
+        // One grid of equal cells: the lead card takes a 2×2 block, each
+        // compact card one cell, so every size is a multiple of the cell.
+        <div className={`home-live-stack${heroSideMatches.length > 0 ? " has-side" : ""}`}>
+          <HomeFeaturedMatch
+            match={heroFeaturedMatches[0]}
+            liveEvent={liveEventLookup.get(heroFeaturedMatches[0].id) || null}
+            isLoggedIn={isLoggedIn}
+            onShare={handleShareMatch}
+          />
+          {heroSideMatches.map((match) => (
+            <HomeLiveMiniCard
               key={match.id}
               match={match}
               liveEvent={liveEventLookup.get(match.id) || null}
-              isLoggedIn={isLoggedIn}
-              onShare={handleShareMatch}
             />
           ))}
+        </div>
+      ) : error ? (
+        // A failed load is not "nothing scheduled": say what happened, offer
+        // a retry, and do not also show the empty state.
+        <div className="home-card home-card--cta">
+          <p className="home-card__cta-text">{error}</p>
+          <button
+            type="button"
+            className="sc-button is-ghost home-action"
+            onClick={() => void heroQuery.refetch({ force: true })}
+          >
+            Try again
+          </button>
         </div>
       ) : (
         <div className="home-card home-card--cta">
@@ -737,7 +800,6 @@ export default function HomePage() {
           {heroActionStatus}
         </p>
       ) : null}
-      {error ? <HomeNotice tone="error">{error}</HomeNotice> : null}
     </section>
   );
 

@@ -37,7 +37,7 @@ function hasScore(match) {
 function MatchupTitle({ match }) {
   return (
     <>
-      {teamName(match.team_a, "Team A")} <span className="home-vs">vs</span> {teamName(match.team_b, "Team B")}
+      {teamName(match.team_a, "TBC")} <span className="home-vs">vs</span> {teamName(match.team_b, "TBC")}
     </>
   );
 }

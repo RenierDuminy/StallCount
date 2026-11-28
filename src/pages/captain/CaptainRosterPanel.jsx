@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { describeCaptainError } from "../../services/captainService";
 import {
   getPlayerDirectory,
   getPlayerIdsWithBirthday,
@@ -93,6 +94,27 @@ function nameSimilarity(left, right) {
   return Math.max(0, 1 - distance / maxLength);
 }
 
+// How well a directory player matches the roster search, or 0 for no match.
+// Accents and case are ignored ("jose" finds "José"), every typed word must
+// match, and a word may be a near miss ("emmma" finds "Emma"), so a typo does
+// not hide the player. 3 = every word found as typed, 1 = near misses.
+function rosterSearchScore(player, term) {
+  const termTokens = tokenizeName(term);
+  if (!termTokens.length) return 0;
+  const haystack = normalizeName(
+    [player?.name, player?.gender_code, player?.jersey_number].filter(Boolean).join(" "),
+  );
+  if (termTokens.every((token) => haystack.includes(token))) return 3;
+  const nameTokens = tokenizeName(player?.name);
+  const fuzzy = termTokens.every((token) =>
+    nameTokens.some(
+      (nameToken) =>
+        nameToken.startsWith(token) || (token.length >= 3 && nameSimilarity(token, nameToken) >= 0.75),
+    ),
+  );
+  return fuzzy ? 1 : 0;
+}
+
 function getRosterRolePriority(entry) {
   if (entry?.is_captain) return 0;
   if (entry?.is_spirit_captain) return 1;
@@ -182,7 +204,28 @@ function CheckIcon() {
  */
 export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, canManageTeam }) {
   const [playerDirectory, setPlayerDirectory] = useState([]);
-  const [playerForm, setPlayerForm] = usePersistentState(CAPTAIN_PLAYER_FORM_KEY, EMPTY_PLAYER_FORM);
+  // The form survives a reload, except the date of birth: it stays in memory
+  // only, so it is never written to the browser's storage (POPIA).
+  const [storedPlayerForm, setStoredPlayerForm] = usePersistentState(CAPTAIN_PLAYER_FORM_KEY, EMPTY_PLAYER_FORM);
+  const [playerBirthday, setPlayerBirthday] = useState("");
+  const playerForm = useMemo(
+    () => ({ ...EMPTY_PLAYER_FORM, ...storedPlayerForm, birthday: playerBirthday }),
+    [storedPlayerForm, playerBirthday],
+  );
+  const setPlayerForm = useCallback(
+    (next) => {
+      const resolved = (typeof next === "function" ? next(playerForm) : next) || EMPTY_PLAYER_FORM;
+      setStoredPlayerForm({ ...resolved, birthday: "" });
+      setPlayerBirthday(resolved.birthday || "");
+    },
+    [playerForm, setStoredPlayerForm],
+  );
+  // Clear a date saved by an earlier version of this page.
+  useEffect(() => {
+    if (storedPlayerForm?.birthday) {
+      setStoredPlayerForm({ ...storedPlayerForm, birthday: "" });
+    }
+  }, [storedPlayerForm, setStoredPlayerForm]);
   const [playerSaving, setPlayerSaving] = useState(false);
   const [playerAlert, setPlayerAlert] = useState(null);
 
@@ -481,25 +524,23 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
       return [];
     }
 
-    const term = assignPlayerFilter.trim().toLowerCase();
+    const term = assignPlayerFilter.trim();
     if (!term) {
       return [];
     }
 
     const options = playerDirectory
       .filter((player) => player?.id)
-      .filter((player) => {
-        const haystack = [player.name, player.gender_code, player.jersey_number]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        return haystack.includes(term);
-      })
+      .map((player) => ({ player, score: rosterSearchScore(player, term) }))
+      .filter((entry) => entry.score > 0)
       .sort((left, right) => {
-        const assignedDelta = Number(rosterPlayerIds.has(right.id)) - Number(rosterPlayerIds.has(left.id));
+        const assignedDelta =
+          Number(rosterPlayerIds.has(right.player.id)) - Number(rosterPlayerIds.has(left.player.id));
         if (assignedDelta !== 0) return assignedDelta;
-        return `${left.name || ""}`.localeCompare(`${right.name || ""}`);
-      });
+        if (right.score !== left.score) return right.score - left.score;
+        return `${left.player.name || ""}`.localeCompare(`${right.player.name || ""}`);
+      })
+      .map((entry) => entry.player);
 
     return options.slice(0, PLAYER_RESULT_LIMIT);
   }, [assignPlayerFilter, playerDirectory, rosterPlayerIds, selectedEventId, selectedTeamId]);
@@ -542,7 +583,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
       const data = await getPlayerDirectory();
       setPlayerDirectory(data ?? []);
     } catch (err) {
-      setPlayerAlert({ tone: "error", message: err.message || "Unable to load players." });
+      setPlayerAlert({ tone: "error", message: describeCaptainError(err, "Loading the player list") });
     }
   }
 
@@ -553,7 +594,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
       const data = await getRosterEntries(teamId, eventId);
       setRosterEntries(data ?? []);
     } catch (err) {
-      setRosterAlert({ tone: "error", message: err.message || "Unable to load roster." });
+      setRosterAlert({ tone: "error", message: describeCaptainError(err, "Loading the roster") });
     } finally {
       setRosterLoading(false);
     }
@@ -657,7 +698,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
       const jerseyNumber =
         playerForm.jersey_number !== "" ? Number(playerForm.jersey_number) : null;
 
-      await upsertPlayer({
+      const savedPlayerId = await upsertPlayer({
         id: playerForm.id || undefined,
         name: normalizedName,
         gender_code: normalizedGender,
@@ -667,20 +708,43 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
         jersey_number: jerseyNumber ?? null,
       });
 
-      setPlayerAlert({
-        tone: "success",
-        message: playerForm.id
-          ? `${normalizedName} has been updated.`
-          : `${normalizedName} has been added.`,
-      });
+      let message = playerForm.id
+        ? `${normalizedName} has been updated.`
+        : `${normalizedName} has been added.`;
       await loadDirectory();
+
+      // A player created for this team usually belongs on its roster: offer
+      // to add them now rather than making the captain search for them again.
+      if (
+        !playerForm.id &&
+        savedPlayerId &&
+        selectedEventId &&
+        selectedTeamId &&
+        canManageTeam() &&
+        window.confirm(`Add ${normalizedName} to this team's roster now?`)
+      ) {
+        try {
+          await addPlayerToRoster({
+            playerId: savedPlayerId,
+            teamId: selectedTeamId,
+            eventId: selectedEventId,
+            captainRole: null,
+          });
+          message = `${normalizedName} has been added and put on the roster.`;
+          await loadRoster(selectedTeamId, selectedEventId);
+        } catch (rosterErr) {
+          message = `${normalizedName} has been added, but not to the roster: ${describeCaptainError(rosterErr, "Adding to the roster")}`;
+        }
+      }
+
+      setPlayerAlert({ tone: "success", message });
       if (!playerForm.id) {
         setPlayerForm(EMPTY_PLAYER_FORM);
       }
     } catch (err) {
       setPlayerAlert({
         tone: "error",
-        message: err.message || "Unable to save player.",
+        message: describeCaptainError(err, "Saving the player"),
       });
     } finally {
       setPlayerSaving(false);
@@ -712,35 +776,74 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
     }
     if (!assertTeamAccess()) return;
 
+    // Jersey numbers belong to the player, not the team, so two players on one
+    // roster can share one. Warn before adding a clash.
+    const rosterByJersey = new Map();
+    rosterEntries.forEach((entry) => {
+      const number = entry?.player?.jersey_number;
+      if (number !== null && number !== undefined && number !== "") {
+        rosterByJersey.set(String(number), entry.player.name || "another player");
+      }
+    });
+    const clashes = [];
+    assignableSelectedPlayerIds.forEach((playerId) => {
+      const player = playerDirectory.find((entry) => entry.id === playerId);
+      const number = player?.jersey_number;
+      if (number === null || number === undefined || number === "") return;
+      const key = String(number);
+      if (rosterByJersey.has(key)) {
+        clashes.push(`${player.name} and ${rosterByJersey.get(key)} both wear #${key}`);
+      } else {
+        rosterByJersey.set(key, player.name || "another player");
+      }
+    });
+    if (
+      clashes.length &&
+      !window.confirm(`Jersey numbers clash on this roster:\n\n${clashes.join("\n")}\n\nAdd anyway?`)
+    ) {
+      return;
+    }
+
     setAssigning(true);
     setRosterAlert(null);
 
+    // Each player is added on its own, so one refusal no longer hides which of
+    // the others went in; the roster is reloaded whatever happened.
+    const results = await Promise.allSettled(
+      assignableSelectedPlayerIds.map((playerId) =>
+        addPlayerToRoster({
+          playerId,
+          teamId: selectedTeamId,
+          eventId: selectedEventId,
+          captainRole: null,
+        }),
+      ),
+    );
+    const added = results.filter((result) => result.status === "fulfilled").length;
+    const failed = results.filter((result) => result.status === "rejected");
     try {
-      await Promise.all(
-        assignableSelectedPlayerIds.map((playerId) =>
-          addPlayerToRoster({
-            playerId,
-            teamId: selectedTeamId,
-            eventId: selectedEventId,
-            captainRole: null,
-          }),
-        ),
-      );
-      setRosterAlert({
-        tone: "success",
-        message:
-          assignableSelectedPlayerIds.length === 1
-            ? "Player added to roster."
-            : `${assignableSelectedPlayerIds.length} players added to roster.`,
-      });
-      setAssignPlayerIds([]);
-      setAssignPlayerFilter("");
+      if (!failed.length) {
+        setRosterAlert({
+          tone: "success",
+          message: added === 1 ? "Player added to roster." : `${added} players added to roster.`,
+        });
+        setAssignPlayerIds([]);
+        setAssignPlayerFilter("");
+      } else {
+        const reason = describeCaptainError(failed[0].reason, "Adding to the roster");
+        setRosterAlert({
+          tone: "error",
+          message: added
+            ? `${added} added, ${failed.length} not added. ${reason}`
+            : `No players were added. ${reason}`,
+        });
+        // Keep the ones that did not go in selected, so the captain can retry.
+        const failedIds = new Set(
+          assignableSelectedPlayerIds.filter((_, index) => results[index].status === "rejected"),
+        );
+        setAssignPlayerIds((previous) => (Array.isArray(previous) ? previous.filter((id) => failedIds.has(id)) : []));
+      }
       await loadRoster(selectedTeamId, selectedEventId);
-    } catch (err) {
-      setRosterAlert({
-        tone: "error",
-        message: err.message || "Unable to add players to the roster.",
-      });
     } finally {
       setAssigning(false);
     }
@@ -762,7 +865,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
     } catch (err) {
       setRosterAlert({
         tone: "error",
-        message: err.message || "Unable to remove the player.",
+        message: describeCaptainError(err, "Removing the player"),
       });
     }
   }
@@ -778,7 +881,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
     } catch (err) {
       setRosterAlert({
         tone: "error",
-        message: err.message || "Unable to update captain assignment.",
+        message: describeCaptainError(err, "Updating the captain assignment"),
       });
     }
   }

@@ -23,7 +23,9 @@ export function HomeFeaturedMatch({ match, liveEvent, isLoggedIn, onShare }) {
   const postponed = isMatchPostponed(match.status);
   const media = getMatchMediaDetails(match);
   const venue = match.venue?.name || null;
-  const alertsHref = isLoggedIn ? `/notifications?targetType=match&targetId=${match.id}` : "/login";
+  // Logged out, the same address: the Notifications route sends them to log in
+  // and back, so the match is not forgotten.
+  const alertsHref = `/notifications?targetType=match&targetId=${match.id}`;
 
   return (
     <article className={`home-feature${live ? " is-live" : ""}`}>
@@ -45,7 +47,7 @@ export function HomeFeaturedMatch({ match, liveEvent, isLoggedIn, onShare }) {
           <HomeScoreboard match={match} size="lg" />
         ) : (
           <p className="home-feature__matchup">
-            {teamName(match.team_a, "Team A")} <span className="home-vs">vs</span> {teamName(match.team_b, "Team B")}
+            {teamName(match.team_a, "TBC")} <span className="home-vs">vs</span> {teamName(match.team_b, "TBC")}
           </p>
         )}
         <div className="home-feature__bottom">

@@ -8,6 +8,7 @@ import { EVENT_SECTIONS, getEventSectionPath } from "./eventWorkspaces";
 import { useEventSectionRoute } from "./eventRouteHooks";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
 import { playerPath, teamPath } from "../utils/links";
+import { describePublicError } from "../utils/errorMessages";
 
 export default function EventRostersPage() {
   // `/events/<slug>/rosters`: the event comes from the slug (the picker moves
@@ -43,7 +44,7 @@ export default function EventRostersPage() {
         }
       } catch (err) {
         if (!ignore) {
-          setError(err instanceof Error ? err.message : "Unable to load events.");
+          setError(describePublicError(err, "the events"));
         }
       } finally {
         if (!ignore) {
@@ -80,7 +81,7 @@ export default function EventRostersPage() {
         }
       } catch (err) {
         if (!ignore) {
-          setError(err instanceof Error ? err.message : "Unable to load event divisions.");
+          setError(describePublicError(err, "the divisions"));
           setDivisions([]);
           setSelectedDivisionId("");
         }
@@ -122,7 +123,7 @@ export default function EventRostersPage() {
         }
       } catch (err) {
         if (!ignore) {
-          setError(err instanceof Error ? err.message : "Unable to load event rosters.");
+          setError(describePublicError(err, "the rosters"));
           setRosters([]);
         }
       } finally {
@@ -217,8 +218,8 @@ export default function EventRostersPage() {
               <p className="text-sm text-ink-muted">
                 {[
                   selectedEvent.location,
-                  `${selectedEvent.start_date ? new Date(selectedEvent.start_date).toLocaleDateString("en-GB") : "Start TBD"} to ${
-                    selectedEvent.end_date ? new Date(selectedEvent.end_date).toLocaleDateString("en-GB") : "End TBD"
+                  `${selectedEvent.start_date ? new Date(selectedEvent.start_date).toLocaleDateString("en-GB") : "Start TBC"} to ${
+                    selectedEvent.end_date ? new Date(selectedEvent.end_date).toLocaleDateString("en-GB") : "End TBC"
                   }`,
                 ]
                   .filter(Boolean)

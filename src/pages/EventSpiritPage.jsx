@@ -16,6 +16,7 @@ import { EVENT_SECTIONS } from "./eventWorkspaces";
 import { useEventSectionRoute } from "./eventRouteHooks";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
 import { teamPath } from "../utils/links";
+import { describePublicError } from "../utils/errorMessages";
 
 const MAX_TOTAL = SPIRIT_MAX_TOTAL;
 
@@ -108,7 +109,7 @@ export default function EventSpiritPage() {
         setScoreRows(rows || []);
       })
       .catch((err) => {
-        if (!ignore) setError(err instanceof Error ? err.message : "Unable to load spirit scores.");
+        if (!ignore) setError(describePublicError(err, "the spirit scores"));
       })
       .finally(() => {
         if (!ignore) setLoading(false);

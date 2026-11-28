@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getTeamsPage } from "../services/teamService";
 import { Card, Panel, SectionHeader, SectionShell, Field, Input } from "../components/ui/primitives";
 import { teamPath } from "../utils/links";
+import { describePublicError } from "../utils/errorMessages";
 
 const TEAMS_PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -62,7 +63,7 @@ export default function TeamsPage() {
         }
       } catch (err) {
         if (!ignore) {
-          setError(err.message || "Unable to load teams");
+          setError(describePublicError(err, "the teams"));
         }
       } finally {
         if (!ignore) {

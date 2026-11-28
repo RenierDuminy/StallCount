@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getEventsList } from "../services/leagueService";
 import { getMatchById, getMatchesByEvent, updateMatchStatus } from "../services/matchService";
+import { getMatchConfirmationState } from "../services/captainService";
 import { getSubmittedSpiritScores, submitSpiritScores } from "../services/spiritScoreService";
 import { getRoleCatalog } from "../services/userService";
 import {
@@ -613,6 +614,22 @@ export default function SpiritScoresPage() {
                 variant: "error",
               });
               return;
+            }
+            // A captain who has confirmed the result has locked the spirit score
+            // they gave (captain portal). Only a tournament director changes it
+            // after that, in the match editor. Checked only when scores already
+            // exist; if the check cannot be made, the form behaves as before.
+            if (submittedRows.length > 0) {
+              const confirmation = await getMatchConfirmationState(selectedMatchId);
+              if (confirmation?.teamAConfirmed || confirmation?.teamBConfirmed) {
+                setSubmitState({
+                  message:
+                    "A captain has already confirmed this match, so its spirit scores are locked. " +
+                    "A tournament director can change them in the match editor.",
+                  variant: "error",
+                });
+                return;
+              }
             }
             if (
               submittedRows.length > 0 &&

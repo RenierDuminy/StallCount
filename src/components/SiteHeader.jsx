@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import useInstallPrompt from "../hooks/useInstallPrompt";
 import InstallSteps from "./InstallSteps";
-import { getInstallPlatform } from "../utils/installEnvironment";
+import { getInstallPlatform, isStandaloneApp } from "../utils/installEnvironment";
 import { useAuth } from "../context/AuthContext";
 import { normaliseRoleList } from "../utils/accessControl";
 
@@ -51,6 +51,8 @@ export default function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const { canInstall, promptInstall } = useInstallPrompt();
+  // Inside the installed app there is nothing to install.
+  const [runningAsApp] = useState(isStandaloneApp);
   const user = session?.user ?? null;
   const hasLoadedRoles = Array.isArray(roles);
   const showTournamentDirector = hasLoadedRoles
@@ -142,11 +144,13 @@ export default function SiteHeader() {
                 ))}
               </nav>
             )}
-            <button type="button" onClick={handleInstallClick} className="sc-header-button sc-site-header__desktop-only">
-              Install app
-            </button>
+            {runningAsApp ? null : (
+              <button type="button" onClick={handleInstallClick} className="sc-header-button sc-site-header__desktop-only">
+                Install app
+              </button>
+            )}
             {!user && (
-              <Link to="/login" className="sc-header-button is-primary sc-site-header__desktop-only">
+              <Link to="/login" state={{ from: location }} className="sc-header-button is-primary sc-site-header__desktop-only">
                 Log in
               </Link>
             )}
@@ -197,13 +201,15 @@ export default function SiteHeader() {
               )}
               <div className="sc-site-header__menu-actions">
                 {!user && (
-                  <Link to="/login" className="sc-header-button is-primary">
+                  <Link to="/login" state={{ from: location }} className="sc-header-button is-primary">
                     Log in
                   </Link>
                 )}
-                <button type="button" onClick={handleInstallClick} className="sc-header-button">
-                  Install app
-                </button>
+                {runningAsApp ? null : (
+                  <button type="button" onClick={handleInstallClick} className="sc-header-button">
+                    Install app
+                  </button>
+                )}
               </div>
             </nav>
           </div>

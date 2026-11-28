@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SectionHeader } from "../../components/ui/primitives";
 import {
   confirmMatchResult,
+  describeCaptainError,
   describeCaptainMatch,
   getSpiritScoresForMatches,
   getTeamMatchesForEvent,
@@ -15,6 +16,7 @@ import {
 } from "../../constants/statusCodes";
 import { SPIRIT_DIMENSIONS, SPIRIT_MAX_SCORE } from "../../utils/spirit";
 import CaptainSpiritEditor from "./CaptainSpiritEditor";
+import { useAuth } from "../../context/AuthContext";
 
 // ---------------------------------------------------------------------------
 // Formatting
@@ -29,7 +31,7 @@ function spiritTotal(row) {
 }
 
 function formatDate(timestamp) {
-  if (!timestamp) return "Date TBD";
+  if (!timestamp) return "Date TBC";
   return new Date(timestamp).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 }
 
@@ -49,7 +51,7 @@ function formatStamp(timestamp) {
 }
 
 function teamName(team) {
-  return team?.name || team?.short_name || "TBD";
+  return team?.name || team?.short_name || "TBC";
 }
 
 const STATUS_LABELS = {
@@ -87,7 +89,12 @@ function describeSides(info) {
   return {
     ownWon: info.concluded && info.ownScore > info.opponentScore,
     opponentWon: info.concluded && info.opponentScore > info.ownScore,
-    ownSpirit: givenTotal !== null ? String(givenTotal) : null,
+    ownSpirit:
+      givenTotal !== null
+        ? info.spiritGivenByOther
+          ? `${givenTotal}, entered by another account`
+          : String(givenTotal)
+        : null,
     opponentSpirit: !info.spiritReceived
       ? null
       : info.spiritGiven
@@ -461,6 +468,8 @@ function MatchSection({ id, title, count, children }) {
  */
 export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, canManageTeam }) {
   const teamId = selectedTeam?.id ? String(selectedTeam.id) : "";
+  const { session } = useAuth();
+  const currentUserId = session?.user?.id || null;
   const [matches, setMatches] = useState([]);
   const [spiritByKey, setSpiritByKey] = useState(() => new Map());
   const [loading, setLoading] = useState(false);
@@ -481,7 +490,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
       setMatches(rows);
       setSpiritByKey(spirit);
     } catch (err) {
-      setAlert({ tone: "error", message: err.message || "Unable to load matches." });
+      setAlert({ tone: "error", message: describeCaptainError(err, "Loading your matches") });
     } finally {
       setLoading(false);
     }
@@ -496,7 +505,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
   const grouped = useMemo(() => {
     const groups = { action: [], upcoming: [], confirmed: [], closed: [] };
     matches.forEach((match) => {
-      const info = describeCaptainMatch(match, teamId, spiritByKey);
+      const info = describeCaptainMatch(match, teamId, spiritByKey, currentUserId);
       if (!info.side) return;
       groups[bucketOf(info, match)].push({ match, info });
     });
@@ -507,7 +516,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
     groups.action.reverse();
     groups.action.sort((left, right) => Number(left.info.locked) - Number(right.info.locked));
     return groups;
-  }, [matches, spiritByKey, teamId]);
+  }, [matches, spiritByKey, teamId, currentUserId]);
 
   const awaitingYou = grouped.action.filter(({ info }) => !info.locked).length;
   const awaitingOpponent = grouped.action.length - awaitingYou;
@@ -528,7 +537,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
       setAlert({ tone: "success", message: "Spirit score saved." });
       await load();
     } catch (err) {
-      setAlert({ tone: "error", message: err.message || "Unable to save the spirit score." });
+      setAlert({ tone: "error", message: describeCaptainError(err, "Saving the spirit score") });
     } finally {
       setBusyMatchId("");
     }
@@ -554,7 +563,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
       });
       await load();
     } catch (err) {
-      setAlert({ tone: "error", message: err.message || "Unable to confirm the result." });
+      setAlert({ tone: "error", message: describeCaptainError(err, "Confirming the result") });
     } finally {
       setBusyMatchId("");
     }
@@ -636,7 +645,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
           ) : null}
 
           {grouped.closed.length > 0 ? (
-            <MatchSection id="closed" title="Canceled & forfeited" count={grouped.closed.length}>
+            <MatchSection id="closed" title="Cancelled & forfeited" count={grouped.closed.length}>
               <FixtureTable items={grouped.closed} />
             </MatchSection>
           ) : null}

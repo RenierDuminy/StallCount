@@ -1,6 +1,6 @@
 import { supabase } from "./supabaseClient";
 import { invalidateCachedQueries } from "../utils/queryCache";
-import { fromSupabaseError } from "../utils/errorMessages";
+import { describeError, fromSupabaseError, isNetworkError, isOffline } from "../utils/errorMessages";
 import { selectAllRowsForIds } from "./fetchAllRows";
 import { isConcludedStatus } from "../constants/statusCodes";
 import { dedupeSpiritRows } from "../utils/spirit";
@@ -38,7 +38,7 @@ const CAPTAIN_MATCH_FIELDS = `
 `;
 
 const SPIRIT_FIELDS =
-  "id, match_id, rated_team_id, rules_knowledge, fouls_contact, self_control, positive_attitude, communication, total, comments, submitted_at, is_final";
+  "id, match_id, rated_team_id, rules_knowledge, fouls_contact, self_control, positive_attitude, communication, total, comments, submitted_by, submitted_at, is_final";
 
 /** Every match `teamId` plays in `eventId`, kick-off order. */
 export async function getTeamMatchesForEvent(eventId, teamId) {
@@ -66,14 +66,22 @@ export async function getSpiritScoresForMatches(matchIds) {
   const ids = (matchIds || []).filter(Boolean);
   if (!ids.length) return new Map();
 
-  const { data, error } = await selectAllRowsForIds(ids, (chunk) =>
-    supabase
-      .from("spirit_scores")
-      .select(SPIRIT_FIELDS)
-      .in("match_id", chunk)
-      .eq("is_final", true)
-      .order("id", { ascending: true })
-  );
+  const read = (fields) =>
+    selectAllRowsForIds(ids, (chunk) =>
+      supabase
+        .from("spirit_scores")
+        .select(fields)
+        .in("match_id", chunk)
+        .eq("is_final", true)
+        .order("id", { ascending: true })
+    );
+
+  let { data, error } = await read(SPIRIT_FIELDS);
+  // `submitted_by` only labels a score entered from another account. If the
+  // API may not read that column, read without it rather than fail the portal.
+  if (error && /submitted_by|permission denied|42501/i.test(`${error.message || ""} ${error.code || ""}`)) {
+    ({ data, error } = await read(SPIRIT_FIELDS.replace("submitted_by, ", "")));
+  }
 
   if (error) {
     throw fromSupabaseError(error, "Unable to load spirit scores.");
@@ -84,6 +92,25 @@ export async function getSpiritScoresForMatches(matchIds) {
     byKey.set(`${row.match_id}:${row.rated_team_id}`, row);
   });
   return byKey;
+}
+
+/**
+ * A failure worded for a captain. The captain functions raise their own
+ * sentences (code P0001, e.g. a locked score), which are shown as they are; a
+ * permission refusal and a lost connection get plain words; anything else
+ * goes through describeError, which never shows a bare driver message.
+ */
+export function describeCaptainError(error, action) {
+  if (isOffline() || isNetworkError(error)) {
+    return describeError(error, { action });
+  }
+  const code = error?.code ? String(error.code) : "";
+  const message = String(error?.message || "").trim();
+  if (code === "P0001" && message) return message;
+  if (code === "42501" || /row-level security|permission denied/i.test(message)) {
+    return "You don't have captain access for this team. Ask your tournament director to check your access.";
+  }
+  return describeError(error, { action });
 }
 
 function invalidateAfterCaptainWrite(match) {
@@ -137,6 +164,32 @@ export async function confirmMatchResult(match, actingTeamId) {
   return Array.isArray(data) ? data[0] ?? null : data;
 }
 
+/**
+ * Whether either captain has confirmed this match's result, which freezes the
+ * spirit score that side gave. Read fresh (uncached) right before an official
+ * submits spirit scores on /spirit-scores, so a confirmed captain's score is
+ * not overwritten. Returns null when the read fails, and callers then carry
+ * on as before rather than block the form.
+ */
+export async function getMatchConfirmationState(matchId) {
+  if (!matchId) return null;
+  try {
+    const { data, error } = await supabase
+      .from("matches")
+      .select("captains_confirmed, confirmed_at, team_a_confirmed_at, team_b_confirmed_at")
+      .eq("id", matchId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const legacy = data.captains_confirmed ? data.confirmed_at || true : null;
+    return {
+      teamAConfirmed: Boolean(data.team_a_confirmed_at || legacy),
+      teamBConfirmed: Boolean(data.team_b_confirmed_at || legacy),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Which side of the match `teamId` is on: "a", "b", or null. */
 export function teamSideOf(match, teamId) {
   if (!match || !teamId) return null;
@@ -149,15 +202,21 @@ export function teamSideOf(match, teamId) {
  * Everything the portal needs to render one match from `teamId`'s point of
  * view. Mirrors the checks in the SQL functions; the server stays authoritative.
  */
-export function describeCaptainMatch(match, teamId, spiritByKey) {
+export function describeCaptainMatch(match, teamId, spiritByKey, currentUserId = null) {
   const side = teamSideOf(match, teamId);
   const own = side === "a" ? match.team_a : match.team_b;
   const opponent = side === "a" ? match.team_b : match.team_a;
   const ownScore = side === "a" ? match.score_a : match.score_b;
   const opponentScore = side === "a" ? match.score_b : match.score_a;
 
-  const ownConfirmedAt = side === "a" ? match.team_a_confirmed_at : match.team_b_confirmed_at;
-  const opponentConfirmedAt = side === "a" ? match.team_b_confirmed_at : match.team_a_confirmed_at;
+  // Matches confirmed before per-team confirmation existed carry only
+  // captains_confirmed + confirmed_at: both sides read as confirmed then, the
+  // same rule as the TD match editor (getTeamConfirmations).
+  const legacyConfirmedAt = match.captains_confirmed ? match.confirmed_at || null : null;
+  const ownConfirmedAt =
+    (side === "a" ? match.team_a_confirmed_at : match.team_b_confirmed_at) || legacyConfirmedAt;
+  const opponentConfirmedAt =
+    (side === "a" ? match.team_b_confirmed_at : match.team_a_confirmed_at) || legacyConfirmedAt;
   const fullyConfirmed = Boolean(match.captains_confirmed);
 
   const spiritGiven = opponent?.id ? spiritByKey?.get(`${match.id}:${opponent.id}`) ?? null : null;
@@ -184,6 +243,11 @@ export function describeCaptainMatch(match, teamId, spiritByKey) {
     concluded,
     locked,
     spiritGiven,
+    // The score "given" was entered from another account (match officials on
+    // /spirit-scores, or a team-mate), so the captain knows it is not theirs.
+    spiritGivenByOther: Boolean(
+      spiritGiven?.submitted_by && currentUserId && String(spiritGiven.submitted_by) !== String(currentUserId),
+    ),
     spiritReceived,
     canEditSpirit: !locked && Boolean(opponent?.id),
     canConfirm: !locked && !confirmBlocker,

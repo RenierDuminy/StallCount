@@ -26,6 +26,8 @@ import { getRoleCatalog } from "../services/userService";
 import { getAccessibleScorekeeperEventIds } from "../utils/accessControl";
 import { MODULAR_SCOREKEEPER_MENU_PATH } from "./scorekeeper/scorekeeperConstants";
 import { buildVenueMapsUrl } from "../utils/mapsLink";
+import { describePublicError } from "../utils/errorMessages";
+import { HomeScoreboard } from "./home/HomeScoreboard";
 
 const SERIES_COLORS = {
   teamA: "var(--sc-team-a)",
@@ -130,7 +132,77 @@ const hasRecordedScore = (match) =>
 // and waiting for kick-off.
 const SCOREABLE_MATCH_STATUSES = new Set([MATCH_STATUS.SCHEDULED, MATCH_STATUS.INITIALIZED]);
 
-const resolveMatchVenueName = (match) => match?.venue?.name || match?.venue?.city || "Venue TBD";
+const resolveMatchVenueName = (match) => match?.venue?.name || match?.venue?.city || "Venue TBC";
+
+// "Updated 20 s ago", re-rendered every 10 s on its own so the page around it
+// does not re-render.
+function UpdatedAgo({ at }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!at) return null;
+  const seconds = Math.max(0, Math.round((now - at) / 1000));
+  const label =
+    seconds < 15 ? "just now" : seconds < 60 ? `${seconds} s ago` : `${Math.floor(seconds / 60)} min ago`;
+  return <span>Updated {label}</span>;
+}
+
+/**
+ * The match at the top of the page, which every notification opens: the two
+ * teams with their scores once the match is under way or played (the home
+ * page's scoreboard), otherwise "A vs B", with the status, start time, field
+ * and stream link. A forfeit shows no score (it carries none, WFDF A7.3.5).
+ */
+function MatchHeadline({ match, media, lastUpdatedAt }) {
+  const live = isMatchLive(match.status);
+  const showScore = !isForfeitStatus(match.status) && (live || isConcludedStatus(match.status));
+  const venue = match.venue?.name || null;
+  return (
+    <section className="sc-card-muted p-4 md:col-span-2" aria-label="Match">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
+            {live ? (
+              <span className="home-tag is-live">
+                <span className="home-live-dot" aria-hidden="true" />
+                {formatMatchStatusLabel(match)}
+              </span>
+            ) : (
+              <span className="font-semibold text-ink">{formatMatchStatusLabel(match)}</span>
+            )}
+            <span>{formatKickoff(match.start_time)}</span>
+            {venue ? <span>{venue}</span> : null}
+          </div>
+          {showScore ? (
+            // Capped so the scores sit near the names on a wide screen.
+            <div className="max-w-xl">
+              <HomeScoreboard match={match} size="lg" />
+            </div>
+          ) : (
+            <p className="text-title font-semibold text-ink">
+              {match.team_a?.name || "TBC"} <span className="text-ink-muted">vs</span>{" "}
+              {match.team_b?.name || "TBC"}
+            </p>
+          )}
+          {live ? (
+            <p className="text-caption text-ink-muted">
+              <UpdatedAgo at={lastUpdatedAt} />
+            </p>
+          ) : null}
+        </div>
+        {media ? (
+          <MatchMediaButton
+            media={media}
+            className="shrink-0 sm:h-14 sm:w-14"
+            iconClassName="h-[1.1rem] w-[1.1rem] sm:h-[2.2rem] sm:w-[2.2rem]"
+          />
+        ) : null}
+      </div>
+    </section>
+  );
+}
 
 export default function MatchesPage() {
   // The match comes from the path (`/matches/<id>`). `?matchId=` is the legacy
@@ -170,6 +242,12 @@ export default function MatchesPage() {
   const [matchLoading, setMatchLoading] = useState(true);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState(null);
+  // The match the URL names does not exist (deleted, or a mistyped link).
+  const [matchNotFound, setMatchNotFound] = useState(false);
+  // Bumped by Retry to load the match again.
+  const [matchReloadKey, setMatchReloadKey] = useState(0);
+  // When the match row and log were last read, for "Updated … ago".
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
   const [matchLogs, setMatchLogs] = useState([]);
   const [spiritScores, setSpiritScores] = useState([]);
   const [spiritLoading, setSpiritLoading] = useState(false);
@@ -200,7 +278,7 @@ export default function MatchesPage() {
         }
       } catch (err) {
         if (!ignore) {
-          setEventsError(err instanceof Error ? err.message : "Unable to load events.");
+          setEventsError(describePublicError(err, "events"));
         }
       } finally {
         if (!ignore) {
@@ -302,6 +380,7 @@ export default function MatchesPage() {
     if (!selectedMatchId) {
       setSelectedMatch(null);
       setMatchLogs([]);
+      setMatchNotFound(false);
       setSpiritScores([]);
       setSpiritError(null);
       return;
@@ -310,15 +389,20 @@ export default function MatchesPage() {
     async function loadMatchData() {
       setLogsLoading(true);
       setLogsError(null);
+      setMatchNotFound(false);
       try {
         const [match, logs] = await Promise.all([getMatchById(selectedMatchId), getMatchLogs(selectedMatchId)]);
         if (!ignore) {
           setSelectedMatch(match);
           setMatchLogs(logs ?? []);
+          setMatchNotFound(!match);
+          setLastUpdatedAt(Date.now());
         }
       } catch (err) {
-        if (!ignore) return;
-        setLogsError(err instanceof Error ? err.message : "Unable to load match details.");
+        // Only a stale request is ignored. (Until 2026-11-28 this read
+        // `if (!ignore) return;`, so a real failure never showed.)
+        if (ignore) return;
+        setLogsError(describePublicError(err, "this match"));
         setSelectedMatch(null);
         setMatchLogs([]);
       } finally {
@@ -331,7 +415,7 @@ export default function MatchesPage() {
     return () => {
       ignore = true;
     };
-  }, [selectedMatchId]);
+  }, [selectedMatchId, matchReloadKey]);
 
   useEffect(() => {
     if (!selectedMatchId) {
@@ -350,7 +434,7 @@ export default function MatchesPage() {
         }
       } catch (err) {
         if (!ignore) {
-          setSpiritError(err instanceof Error ? err.message : "Unable to load spirit scores.");
+          setSpiritError(describePublicError(err, "the spirit scores"));
           setSpiritScores([]);
         }
       } finally {
@@ -371,7 +455,7 @@ export default function MatchesPage() {
     let refreshTimeout = null;
 
     let isFetching = false;
-    const scheduleRefresh = () => {
+    const scheduleRefresh = (delayMs = 1000) => {
       if (!isActive) return;
       if (refreshTimeout) {
         clearTimeout(refreshTimeout);
@@ -385,16 +469,34 @@ export default function MatchesPage() {
             getMatchLogs(selectedMatchId),
           ]);
           if (!isActive) return;
-          setSelectedMatch(match);
+          // A failed or empty read keeps the match on screen.
+          if (match) setSelectedMatch(match);
           setMatchLogs(logs ?? []);
+          setLastUpdatedAt(Date.now());
         } catch (err) {
           if (!isActive) return;
           console.error("[MatchesPage] Failed to refresh live match data", err);
         } finally {
           isFetching = false;
         }
-      }, 1000);
+      }, delayMs);
     };
+
+    // The realtime channel alone can drop quietly on a weak connection, which
+    // froze the score. So a live match is also re-read every 30 s while the tab
+    // is visible, and straight away on returning to the tab or reconnecting.
+    const LIVE_POLL_MS = 30_000;
+    const pollTimer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        scheduleRefresh(0);
+      }
+    }, LIVE_POLL_MS);
+    const handleVisible = () => {
+      if (document.visibilityState === "visible") scheduleRefresh(0);
+    };
+    const handleOnline = () => scheduleRefresh(0);
+    document.addEventListener("visibilitychange", handleVisible);
+    window.addEventListener("online", handleOnline);
 
     const channel = supabase
       .channel(`match-live-${selectedMatchId}`)
@@ -425,6 +527,9 @@ export default function MatchesPage() {
       if (refreshTimeout) {
         clearTimeout(refreshTimeout);
       }
+      clearInterval(pollTimer);
+      document.removeEventListener("visibilitychange", handleVisible);
+      window.removeEventListener("online", handleOnline);
       supabase.removeChannel(channel);
     };
   }, [selectedMatchId, selectedMatch?.status]);
@@ -457,15 +562,15 @@ export default function MatchesPage() {
     searchMatch
       ? {
           title: withSiteName(
-            `${searchMatch.team_a?.name || "Team A"} vs ${searchMatch.team_b?.name || "Team B"}${
+            `${searchMatch.team_a?.name || "TBC"} vs ${searchMatch.team_b?.name || "TBC"}${
               searchEventName ? ` – ${searchEventName}` : ""
             }`,
           ),
           description: [
             hasRecordedScore(searchMatch)
-              ? `${searchMatch.team_a?.name || "Team A"} ${searchMatch.score_a ?? 0} – ${searchMatch.score_b ?? 0} ${searchMatch.team_b?.name || "Team B"}.`
-              : `${searchMatch.team_a?.name || "Team A"} vs ${searchMatch.team_b?.name || "Team B"}.`,
-            searchMatch.start_time ? `Kick-off ${formatKickoff(searchMatch.start_time)}.` : "",
+              ? `${searchMatch.team_a?.name || "TBC"} ${searchMatch.score_a ?? 0} – ${searchMatch.score_b ?? 0} ${searchMatch.team_b?.name || "TBC"}.`
+              : `${searchMatch.team_a?.name || "TBC"} vs ${searchMatch.team_b?.name || "TBC"}.`,
+            searchMatch.start_time ? `Start ${formatKickoff(searchMatch.start_time)}.` : "",
             "Live score, point-by-point log, stats and spirit scores.",
           ]
             .filter(Boolean)
@@ -485,7 +590,7 @@ export default function MatchesPage() {
         <div className="sc-card-base space-y-3 p-5 sm:p-7">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              Select a Event and Match to view
+              Choose an event and a match
             </span>
           </div>
           <div className="grid gap-3 md:grid-cols-2 md:gap-4 md:items-start">
@@ -526,7 +631,7 @@ export default function MatchesPage() {
                 {eventsLoading ? (
                   <p className="text-sm text-ink-muted">Loading events...</p>
                 ) : eventsError ? (
-                  <p className="text-sm text-rose-600">{eventsError}</p>
+                  <p className="text-sm text-ink-muted">{eventsError}</p>
                 ) : (
                   <select
                     id="matches-event-select"
@@ -627,52 +732,46 @@ export default function MatchesPage() {
               </div>
             </label>
             {selectedMatch && (
-              <div className="sc-card-muted p-4">
-                {/* The media link stays on the right, centred on the card, at
-                    every width; from 640px it is twice its phone size. */}
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs uppercase tracking-wide text-ink-muted">Current selection</p>
-                    <p className="font-semibold text-ink">
-                      {selectedMatch.team_a?.name} vs {selectedMatch.team_b?.name}
-                    </p>
-                    <p className="text-xs text-ink-muted">
-                      {formatKickoff(selectedMatch.start_time)} | {formatMatchStatusLabel(selectedMatch)}
-                    </p>
-                  </div>
-                  {matchMediaDetails ? (
-                    <MatchMediaButton
-                      media={matchMediaDetails}
-                      className="shrink-0 sm:h-14 sm:w-14"
-                      iconClassName="h-[1.1rem] w-[1.1rem] sm:h-[2.2rem] sm:w-[2.2rem]"
-                    />
-                  ) : null}
-                </div>
-              </div>
+              <MatchHeadline match={selectedMatch} media={matchMediaDetails} lastUpdatedAt={lastUpdatedAt} />
             )}
           </div>
         </div>
       </header>
 
       <main className="sc-shell matches-compact-shell space-y-3 py-2 sm:space-y-6 sm:py-4">
-        {logsError && (
-          <p className="sc-card-muted border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700">
-            {logsError}
-          </p>
-        )}
-        {!selectedEventId ? (
+        {/* A match named in the URL is shown as soon as it loads, before its
+            event is worked out, so the order of these checks matters. */}
+        {logsError ? (
+          <div className="sc-card-muted space-y-3 p-5 text-center text-sm text-ink-muted">
+            <p>{logsError}</p>
+            <button
+              type="button"
+              className="sc-button"
+              onClick={() => setMatchReloadKey((key) => key + 1)}
+              disabled={logsLoading}
+            >
+              {logsLoading ? "Trying again..." : "Try again"}
+            </button>
+          </div>
+        ) : selectedMatchId && matchNotFound && !logsLoading ? (
+          <div className="sc-card-muted space-y-3 p-5 text-center text-sm text-ink-muted">
+            <p className="font-semibold text-ink">We couldn't find that match</p>
+            <p>It may have been removed, or the link may be wrong.</p>
+            <Link to="/events" className="sc-button">
+              Browse events
+            </Link>
+          </div>
+        ) : selectedMatchId && (logsLoading || !derived) ? (
+          <div className="sc-card-muted p-5 text-center text-sm text-ink-muted">Loading match...</div>
+        ) : !selectedEventId ? (
           <div className="sc-card-muted space-y-4 p-5 text-center text-sm text-ink-muted">
-            <p>Choose an event above to load its fixture list and associated telemetry.</p>
+            <p>Choose an event above to see its matches.</p>
             <MatchPickerSteps />
           </div>
         ) : !selectedMatchId ? (
           <div className="sc-card-muted space-y-4 p-5 text-center text-sm text-ink-muted">
-            <p>Select a match to unlock the scoring timeline, possession map, and match log.</p>
+            <p>Choose a match to see its score, timeline and point-by-point log.</p>
             <MatchPickerSteps />
-          </div>
-        ) : logsLoading || !derived ? (
-          <div className="sc-card-muted p-5 text-center text-sm text-ink-muted">
-            Loading match intelligence...
           </div>
         ) : matchPlaceholder ? (
           <MatchStatusPlaceholder
@@ -722,7 +821,7 @@ export default function MatchesPage() {
                 ) : spiritError ? (
                   <section className="sc-card-base space-y-2 p-4 sm:p-6">
                     <h2 className="text-lg font-semibold text-ink">Spirit score report</h2>
-                    <div className="sc-card-muted p-4 text-center text-sm text-rose-600">
+                    <div className="sc-card-muted p-4 text-center text-sm text-ink-muted">
                       {spiritError}
                     </div>
                   </section>
@@ -821,8 +920,8 @@ function MatchPickerSteps() {
 }
 
 function MatchStatusPlaceholder({ match, copy, showScoreButton = false }) {
-  const teamA = match?.team_a?.name || "Team A";
-  const teamB = match?.team_b?.name || "Team B";
+  const teamA = match?.team_a?.name || "TBC";
+  const teamB = match?.team_b?.name || "TBC";
   // Directions only for a match people are still heading to; postponed and
   // canceled matches share this card but have nowhere to go yet.
   const mapsUrl = SCOREABLE_MATCH_STATUSES.has((match?.status || "").toLowerCase())
@@ -2825,8 +2924,8 @@ const MATCH_OPTION_STATUS_LABELS = {
 // A finished match with a score drops its status and kick-off time: the score
 // already says it is over, and only the day matters for finding it.
 function formatMatchLabel(match) {
-  const teamA = match.team_a?.short_name || match.team_a?.name || "Team A";
-  const teamB = match.team_b?.short_name || match.team_b?.name || "Team B";
+  const teamA = match.team_a?.short_name || match.team_a?.name || "TBC";
+  const teamB = match.team_b?.short_name || match.team_b?.name || "TBC";
   const hasScore = Number.isFinite(match.score_a) && Number.isFinite(match.score_b);
   const concluded = isConcludedStatus(match.status);
   const showScore = (concluded || isInProgressStatus(match.status)) && hasScore;
@@ -2839,7 +2938,7 @@ function formatMatchLabel(match) {
 }
 
 function formatShortKickoff(timestamp, { includeTime = true } = {}) {
-  if (!timestamp) return "TBD";
+  if (!timestamp) return "TBC";
   const date = new Date(timestamp);
   const day = date.toLocaleDateString([], { day: "numeric", month: "short" });
   if (!includeTime) return day;
@@ -2848,7 +2947,7 @@ function formatShortKickoff(timestamp, { includeTime = true } = {}) {
 }
 
 function formatKickoff(timestamp) {
-  if (!timestamp) return "TBD";
+  if (!timestamp) return "TBC";
   const date = new Date(timestamp);
   return date.toLocaleString([], {
     weekday: "short",
@@ -2890,9 +2989,9 @@ function formatDurationLong(ms) {
 }
 
 function formatMatchDate(timestamp) {
-  if (!timestamp) return "TBD";
+  if (!timestamp) return "TBC";
   const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return "TBD";
+  if (Number.isNaN(date.getTime())) return "TBC";
   return date.toLocaleDateString([], {
     weekday: "short",
     day: "numeric",

@@ -46,6 +46,26 @@
       "destination": "/api/calendar?event=:event&team=:team"
     },
     {
+      "source": "/matches/:id([0-9a-fA-F-]{36})",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview).*" }],
+      "destination": "/api/og?type=match&id=:id"
+    },
+    {
+      "source": "/teams/:id([0-9a-fA-F-]{36})",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview).*" }],
+      "destination": "/api/og?type=team&id=:id"
+    },
+    {
+      "source": "/events/:slug([a-z0-9-]+)",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview).*" }],
+      "destination": "/api/og?type=event&slug=:slug"
+    },
+    {
+      "source": "/events/:slug([a-z0-9-]+)/:section(spirit|rules|rosters|players)",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview).*" }],
+      "destination": "/api/og?type=event&slug=:slug&section=:section"
+    },
+    {
       "source": "/((?!.*\\.).*)",
       "destination": "/index.html"
     }

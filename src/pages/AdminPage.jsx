@@ -2,7 +2,26 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Card, Panel, SectionHeader, SectionShell } from "../components/ui/primitives";
-import { normaliseRoleList, SPIRIT_SCORES_ACCESS_ROLES } from "../utils/accessControl";
+import {
+  ADMIN_ACCESS_ACCESS_ROLES,
+  ADMIN_OVERRIDE_PERMISSIONS,
+  CAPTAIN_ACCESS_PERMISSIONS,
+  EVENT_ACCESS_PERMISSIONS,
+  MATCH_CORRECTIONS_ACCESS_ROLES,
+  MEDIA_ACCESS_PERMISSIONS,
+  SCOREKEEPER_ACCESS_PERMISSIONS,
+  SCOREKEEPER_ACCESS_ROLES,
+  SPIRIT_SCORES_ACCESS_ROLES,
+  SYS_ADMIN_ACCESS_PERMISSIONS,
+  TOURNAMENT_DIRECTOR_ACCESS_ROLES,
+  userHasAnyPermission,
+  userHasAnyRole,
+} from "../utils/accessControl";
+
+// Each tile carries the same gate as its route in AppRoutes.jsx (roles and/or
+// permissions, ANDed, with admin_override passing everything), so a tile is
+// shown only when its page will open. Keep the two in step.
+const PLAYOFF_STRUCTURE_ROUTE_ROLES = ["admin", "administrator", "sys_admin", "tournament_director"];
 
 const ADMIN_MODULE_PRIORITY = [
   "Scorekeeper",
@@ -26,6 +45,7 @@ const ADMIN_MODULES = [
     to: "/scorekeeper",
     accent: "border border-live-border bg-live-bg text-live-ink",
     colorVar: "--sc-live",
+    gate: { roles: SCOREKEEPER_ACCESS_ROLES, permissions: SCOREKEEPER_ACCESS_PERMISSIONS },
   },
   {
     label: "Scrimmage",
@@ -42,6 +62,7 @@ const ADMIN_MODULES = [
     to: "/captain",
     accent: "border border-warning-border bg-warning-bg text-warning-ink",
     colorVar: "--sc-warning",
+    gate: { permissions: CAPTAIN_ACCESS_PERMISSIONS },
   },
   {
     label: "Sys admin",
@@ -50,6 +71,7 @@ const ADMIN_MODULES = [
     to: "/admin/system",
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
+    gate: { permissions: SYS_ADMIN_ACCESS_PERMISSIONS },
   },
   {
     label: "Access control",
@@ -58,6 +80,7 @@ const ADMIN_MODULES = [
     to: "/admin/access",
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
+    gate: { roles: ADMIN_ACCESS_ACCESS_ROLES },
   },
   {
     label: "Event access control",
@@ -66,6 +89,7 @@ const ADMIN_MODULES = [
     to: "/admin/event-access",
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
+    gate: { permissions: EVENT_ACCESS_PERMISSIONS },
   },
   {
     label: "Signup management",
@@ -74,6 +98,7 @@ const ADMIN_MODULES = [
     to: "/admin/signup-management",
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
+    gate: { roles: TOURNAMENT_DIRECTOR_ACCESS_ROLES },
   },
   {
     label: "Tournament director",
@@ -82,6 +107,7 @@ const ADMIN_MODULES = [
     to: "/admin/tournament-director",
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
+    gate: { roles: TOURNAMENT_DIRECTOR_ACCESS_ROLES },
   },
   {
     label: "Match corrections",
@@ -90,16 +116,7 @@ const ADMIN_MODULES = [
     to: "/admin/match-corrections",
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
-    // Mirrors MATCH_CORRECTIONS_ACCESS_ROLES on the route. `administrator` and
-    // `sys_admin` are included the way the Playoff structure card does it, since
-    // this list matches role names rather than resolving admin_override.
-    allowedRoles: [
-      "admin",
-      "administrator",
-      "sys_admin",
-      "tournament_director",
-      "field_assistant",
-    ],
+    gate: { roles: MATCH_CORRECTIONS_ACCESS_ROLES },
   },
   {
     label: "Playoff structure",
@@ -108,7 +125,7 @@ const ADMIN_MODULES = [
     to: "/admin/playoff-structure",
     accent: "border border-warning-border bg-warning-bg text-warning-ink",
     colorVar: "--sc-warning",
-    allowedRoles: ["admin", "administrator", "sys_admin", "tournament_director"],
+    gate: { roles: PLAYOFF_STRUCTURE_ROUTE_ROLES },
   },
   {
     label: "Media",
@@ -117,6 +134,7 @@ const ADMIN_MODULES = [
     to: "/admin/media",
     accent: "border border-media-border bg-media-bg text-media-ink",
     colorVar: "--sc-media",
+    gate: { permissions: MEDIA_ACCESS_PERMISSIONS },
   },
   {
     label: "Broadcast overlays",
@@ -125,6 +143,7 @@ const ADMIN_MODULES = [
     to: "/admin/overlays",
     accent: "border border-media-border bg-media-bg text-media-ink",
     colorVar: "--sc-media",
+    gate: { permissions: MEDIA_ACCESS_PERMISSIONS },
   },
   {
     label: "Event setup",
@@ -133,6 +152,7 @@ const ADMIN_MODULES = [
     to: "/admin/event-setup",
     accent: "border border-warning-border bg-warning-bg text-warning-ink",
     colorVar: "--sc-warning",
+    gate: { roles: TOURNAMENT_DIRECTOR_ACCESS_ROLES },
   },
   {
     label: "Custom scripts",
@@ -141,7 +161,7 @@ const ADMIN_MODULES = [
     to: "/admin/custom-scripts",
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
-    allowedRoles: ["admin"],
+    gate: { permissions: SYS_ADMIN_ACCESS_PERMISSIONS },
   },
   {
     label: "Spirit scores",
@@ -150,33 +170,33 @@ const ADMIN_MODULES = [
     accent: "border border-border bg-surface-muted text-ink",
     colorVar: "--sc-accent",
     // Match officials only; captains give spirit in the captain portal.
-    allowedRoles: [...SPIRIT_SCORES_ACCESS_ROLES, "admin"],
+    gate: { roles: SPIRIT_SCORES_ACCESS_ROLES },
   },
 ];
 
 export default function AdminPage() {
-  const { roles } = useAuth();
+  const { session, roles, roleCatalog } = useAuth();
   const visibleModules = useMemo(() => {
     const priorityLookup = new Map(
       ADMIN_MODULE_PRIORITY.map((label, index) => [label.toLowerCase(), index]),
     );
+    const user = session?.user ?? null;
+    const assignments = Array.isArray(roles) ? roles : [];
+    const hasAdminOverride = userHasAnyPermission(user, ADMIN_OVERRIDE_PERMISSIONS, assignments, roleCatalog);
 
-    return ADMIN_MODULES.filter((module) => {
-      if (!Array.isArray(module.allowedRoles) || module.allowedRoles.length === 0) {
-        return true;
-      }
+    // The same test ProtectedRoute applies: roles AND permissions, each only
+    // when the route names some, with admin_override passing everything.
+    const canOpen = (gate) => {
+      if (!gate) return true;
+      if (hasAdminOverride) return true;
+      const rolesOk = gate.roles?.length ? userHasAnyRole(user, gate.roles, assignments) : true;
+      const permissionsOk = gate.permissions?.length
+        ? userHasAnyPermission(user, gate.permissions, assignments, roleCatalog)
+        : true;
+      return rolesOk && permissionsOk;
+    };
 
-      if (!Array.isArray(roles)) {
-        return false;
-      }
-
-      return roles.some((assignment) => {
-        const roleNames = normaliseRoleList(
-          assignment?.roleName || assignment?.role?.name || assignment?.name || "",
-        );
-        return roleNames.some((roleName) => module.allowedRoles.includes(roleName));
-      });
-    }).sort((left, right) => {
+    return ADMIN_MODULES.filter((module) => canOpen(module.gate)).sort((left, right) => {
       const leftPriority = priorityLookup.get(left.label.toLowerCase());
       const rightPriority = priorityLookup.get(right.label.toLowerCase());
 
@@ -194,7 +214,7 @@ export default function AdminPage() {
 
       return left.label.localeCompare(right.label);
     });
-  }, [roles]);
+  }, [session, roles, roleCatalog]);
 
   return (
     <div className="pb-16 text-ink">

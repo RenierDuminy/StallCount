@@ -53,6 +53,7 @@
   --sc-live-ink: #ffe4e6;
   --sc-live-bg: rgba(251, 113, 133, 0.12);
   --sc-live-border: rgba(251, 113, 133, 0.55);
+  --sc-live-solid: #dc2626; /* solid live tag, white text on it */
 
   --sc-radius-sm: 4px;
   --sc-radius-md: 6px;
@@ -238,8 +239,8 @@
   --color-border-strong: #1f4d40;
 }
 
-/* ---- Light theme for a whole page. Saved for a later light/dark switch: no
-   page uses it yet (the dark theme is the default; it was trialled on the
+/* ---- Light theme for a whole page. Saved for a later light/dark switch; used
+   by System admin (/admin/system). The dark theme is the default; it was trialled on the
    event's Player statistics, Rules, Rosters and Spirit pages, which are
    written with the sc-theme-* classes below so they work in both). Put
    `sc-theme-light` on the page's outer element. Unlike .bg-light-page, which only changes the background and the
@@ -353,6 +354,32 @@
 
 .sc-theme-light .sc-alert.is-error {
   color: #991b1b;
+}
+
+/* Buttons: the lime button stays the ordinary action; `is-primary` is the
+   page's main action (save) in the light theme's dark green. The lime ghost
+   hover would vanish on white. A disabled button must read as disabled. */
+.sc-theme-light .sc-button.is-primary {
+  background: var(--sc-light-primary);
+  color: #ffffff;
+  border-color: var(--sc-light-primary);
+  box-shadow: none;
+}
+
+.sc-theme-light .sc-button.is-primary:hover {
+  background: var(--sc-light-success);
+  color: #ffffff;
+}
+
+.sc-theme-light .sc-button.is-ghost:hover {
+  color: var(--sc-light-primary);
+}
+
+.sc-theme-light .sc-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+  box-shadow: none;
 }
 
 /* Table headers: the dark green of the light theme with white text. The ink
@@ -1112,8 +1139,10 @@ a:focus-visible {
   align-items: center;
   gap: 0.4rem;
   padding: 0.2rem 0.5rem;
-  border: 1px solid var(--home-border-strong);
-  border-radius: var(--home-radius-sm);
+  /* Fallbacks so the same tag reads the same outside .home-page (the match
+     page and event match cards use the live tag too). */
+  border: 1px solid var(--home-border-strong, var(--sc-border-strong));
+  border-radius: var(--home-radius-sm, 3px);
   background: rgba(232, 244, 237, 0.06);
   color: var(--sc-ink);
   font-size: var(--sc-text-caption);
@@ -1126,16 +1155,21 @@ a:focus-visible {
   font-size: var(--sc-text-caption);
 }
 
+/* Live: a solid red tag with white text, a flickering white dot before it */
 .home-tag.is-live {
-  border-color: var(--sc-live-border);
-  background: var(--sc-live-bg);
-  color: var(--sc-live-ink);
+  border-color: transparent;
+  background: var(--sc-live-solid);
+  color: white;
 }
 
 .home-tag .home-live-dot {
   width: 0.4rem;
   height: 0.4rem;
   box-shadow: none;
+}
+
+.home-tag.is-live .home-live-dot {
+  background: white;
 }
 
 /* Welcome band */
@@ -1356,6 +1390,108 @@ a:focus-visible {
 .home-feature-grid {
   display: grid;
   gap: 0.75rem;
+}
+
+/* "Live now" with several matches: the lead card, then compact cards */
+/* "Live now" is one grid of equal cells: the lead card spans 2×2, each
+   compact card one cell. Two columns below 1024px, four from there. Rows
+   have a minimum height and grow together if content needs more. */
+.home-live-stack {
+  --home-live-cell: 9.5rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--home-live-cell), auto);
+  gap: 0.75rem;
+}
+
+.home-live-stack > .home-feature {
+  display: flex;
+  flex-direction: column;
+  grid-column: span 2;
+}
+
+.home-live-stack.has-side > .home-feature {
+  grid-row: span 2;
+}
+
+.home-live-stack > .home-feature > .home-feature__link {
+  flex: 1;
+}
+
+/* Spare height goes above the last line, so the field sits at the bottom */
+.home-live-stack .home-feature__bottom,
+.home-live-mini__meta {
+  margin-top: auto;
+}
+
+.home-live-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--home-border-strong);
+  border-radius: var(--home-radius);
+  background: var(--home-surface-strong);
+  color: var(--sc-ink);
+  transition: background var(--sc-transition-fast);
+}
+
+.home-live-mini.is-live {
+  border-color: var(--sc-live-border);
+}
+
+.home-live-mini__when {
+  flex-shrink: 0;
+  font-size: var(--sc-text-caption);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--sc-accent);
+}
+
+.home-live-mini:hover {
+  background: var(--home-row-hover);
+  color: var(--sc-ink);
+}
+
+.home-live-mini:focus-visible {
+  outline: 2px solid var(--sc-accent);
+  outline-offset: 2px;
+}
+
+.home-live-mini__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.home-live-mini__top .home-tag {
+  flex-shrink: 0;
+}
+
+/* Wraps beside the tag rather than dropping under it, only between words.
+   Already the smallest type step (caption), so when a word cannot fit whole
+   the card hides the name (HomeLiveMiniCard measures it). */
+.home-live-mini__event {
+  min-width: 0;
+  font-size: var(--sc-text-caption);
+  line-height: 1.3;
+  color: var(--sc-ink-muted);
+  text-align: right;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  hyphens: none;
+}
+
+.home-live-mini__event.is-clipped {
+  visibility: hidden;
+}
+
+.home-live-mini__meta {
+  font-size: var(--sc-text-caption);
+  color: var(--sc-ink-muted);
+  overflow-wrap: anywhere;
 }
 
 .home-status-message {
@@ -1741,6 +1877,11 @@ a:focus-visible {
   .home-welcome__title {
     max-width: 40rem;
     font-size: var(--sc-text-h1);
+  }
+
+  /* Lead card on the left half, four compact cards beside it, more below */
+  .home-live-stack {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

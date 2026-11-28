@@ -11,6 +11,10 @@
 // interrupting a live match, the reload is deferred while a scorekeeper or
 // scrimmage session is active (see liveActivity.js); it fires as soon as the
 // activity ends or on the next navigation.
+//
+// Since 2026-11-28 only the scoring pages apply an update by themselves. On
+// any other page a waiting version is offered by UpdateToast ("New version
+// available. Refresh"), and otherwise starts the next time the app is opened.
 
 import { isLiveActivity, onLiveActivityChange } from "./liveActivity";
 import { rememberUpdateReload } from "./buildInfo";
@@ -105,6 +109,52 @@ function reloadWhenSafe() {
   window.addEventListener("pageshow", onPageShow);
 }
 
+// Pages where a scorekeeper records a match. There the update is applied as
+// before (activated at once, the reload deferred while a match is live). On
+// every other page a waiting update is only offered (UpdateToast.jsx), so a
+// visitor reading a match is never reloaded under their thumb.
+const SCORING_PATH_PREFIXES = ["/scorekeeper", "/admin/scrimmage"];
+
+function isOnScoringPage() {
+  const path = typeof window !== "undefined" ? window.location.pathname : "";
+  return SCORING_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+// "A new version is waiting" for UpdateToast, as a tiny external store.
+let updateAvailable = false;
+let applyWaitingUpdateFn = null;
+const updateListeners = new Set();
+
+function setUpdateAvailable(value) {
+  if (updateAvailable === value) return;
+  updateAvailable = value;
+  updateListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // A broken listener must not stop the others.
+    }
+  });
+}
+
+export function subscribeUpdateAvailable(listener) {
+  updateListeners.add(listener);
+  return () => updateListeners.delete(listener);
+}
+
+export function isUpdateAvailable() {
+  return updateAvailable;
+}
+
+/** Activate the waiting version; the page then reloads onto it (reloadWhenSafe). */
+export function applyWaitingUpdate() {
+  if (applyWaitingUpdateFn) {
+    applyWaitingUpdateFn();
+  } else {
+    window.location.reload();
+  }
+}
+
 export async function registerAutoUpdate() {
   if (!("serviceWorker" in navigator)) return;
 
@@ -114,8 +164,21 @@ export async function registerAutoUpdate() {
     immediate: true,
     // Fired when a new service worker has been installed and is waiting.
     onNeedRefresh() {
-      // Activate the waiting worker; controllerchange (below) then reloads.
-      void updateSW(true);
+      applyWaitingUpdateFn = () => {
+        void updateSW(true);
+      };
+      if (isOnScoringPage()) {
+        // Activate the waiting worker; the reload is deferred while live.
+        void updateSW(true);
+        return;
+      }
+      setUpdateAvailable(true);
+    },
+    // The plugin reloads the page itself when the new worker takes control,
+    // unless this is given. Without it, a deploy reloaded a live scorekeeper
+    // console mid-point and the "defer while live" guard never ran.
+    onNeedReload() {
+      reloadWhenSafe();
     },
     onRegisteredSW(_swUrl, registration) {
       if (!registration) return;

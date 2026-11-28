@@ -18,6 +18,7 @@ import {
   createBracket,
   createBracketNode,
   clearBracketMatchAssignmentsForEvent,
+  countBracketMatchAssignments,
   deleteBracket,
   deleteBracketNode,
   createPlayoffSchedule,
@@ -1144,6 +1145,7 @@ export default function PlayoffStructurePage() {
   const [createMatchBusy, setCreateMatchBusy] = useState(false);
   const [resolveBusy, setResolveBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   // Scheduled-resolution state. `resolveStatus` is read from the server rather
@@ -2448,19 +2450,21 @@ export default function PlayoffStructurePage() {
     }
   }, [loadSelectedEventData, refreshResolveStatus, selectedEventId]);
 
-  const handleClearPlayoffAssignments = useCallback(async () => {
+  // Opens the confirmation: clearing is either full (every linked match) or
+  // partial (only matches not yet started), each with its count.
+  const handleClearPlayoffAssignments = useCallback(() => {
     if (!selectedEventId) {
       setError("Choose an event before clearing playoff assignments.");
       return;
     }
+    setClearDialogOpen(true);
+  }, [selectedEventId]);
 
-    if (typeof window !== "undefined") {
-      const confirmed = window.confirm("Clear assigned teams from all linked playoff matches for this event?");
-      if (!confirmed) {
-        return;
-      }
-    }
+  const clearCounts = useMemo(() => countBracketMatchAssignments(brackets), [brackets]);
 
+  const runClearPlayoffAssignments = useCallback(async (mode) => {
+    if (!selectedEventId) return;
+    setClearDialogOpen(false);
     setClearBusy(true);
     setError("");
     setMessage("");
@@ -2469,6 +2473,7 @@ export default function PlayoffStructurePage() {
       const result = await clearBracketMatchAssignmentsForEvent({
         eventId: selectedEventId,
         brackets,
+        mode,
       });
       await loadSelectedEventData();
       setMessage(summarizeClearResult(result));
@@ -2481,13 +2486,66 @@ export default function PlayoffStructurePage() {
 
   return (
     <div className="pb-8 text-ink">
+      {clearDialogOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-3 py-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-playoff-title"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setClearDialogOpen(false);
+          }}
+        >
+          <Panel variant="tintedAlt" className="w-full max-w-lg space-y-3 border-white/20 p-4">
+            <h2 id="clear-playoff-title" className="text-lg font-semibold text-ink">
+              Clear playoff assignments
+            </h2>
+            <p className="text-sm text-ink-muted">
+              Removes the assigned teams from linked playoff matches in this event. Scores and match logs are
+              not changed. Press Resolve playoffs afterwards to fill them again.
+            </p>
+            <div className="space-y-2">
+              <button
+                type="button"
+                className="sc-button w-full justify-between"
+                onClick={() => runClearPlayoffAssignments("partial")}
+                disabled={clearCounts.partial === 0}
+              >
+                <span>Partial: matches not yet started</span>
+                <span>{clearCounts.partial}</span>
+              </button>
+              <button
+                type="button"
+                className="sc-button is-danger w-full justify-between"
+                onClick={() => runClearPlayoffAssignments("full")}
+                disabled={clearCounts.full === 0}
+              >
+                <span>Full: every linked match</span>
+                <span>{clearCounts.full}</span>
+              </button>
+              {clearCounts.started > 0 ? (
+                <p className="text-sm text-ink-muted">
+                  {clearCounts.started} match{clearCounts.started === 1 ? " has" : "es have"} started or finished.
+                  Full also clears {clearCounts.started === 1 ? "its" : "their"} teams, which leaves the score and
+                  log with no teams.
+                </p>
+              ) : null}
+            </div>
+            <div className="flex justify-end">
+              <button type="button" className="sc-button is-ghost" onClick={() => setClearDialogOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          </Panel>
+        </div>
+      ) : null}
       <SectionShell
         as="header"
         className="py-3"
         style={{ paddingLeft: "clamp(0.75rem, 1.5vw, 1.5rem)", paddingRight: "clamp(0.75rem, 1.5vw, 1.5rem)" }}
       >
         <Panel variant="tintedAlt" className="space-y-2 border-white/20 p-2 sm:p-3">
-          <SectionHeader
+          <SectionHeader
             title="Playoff structure"
             description="Manage brackets and bracket nodes for an event, then resolve linked matches from the saved structure."
             action={

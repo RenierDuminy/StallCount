@@ -722,10 +722,22 @@ export async function removeUserRoleAssignment(assignmentId, userId, roleId) {
     query = query.eq("user_id", userId).eq("role_id", normalizedRoleId);
   }
 
-  const { error } = await query;
+  const { data, error } = await query.select("id");
 
   if (error) {
     throw new Error(error.message || "Failed to remove user role");
+  }
+  assertRoleRemoved(data);
+}
+
+// RLS refuses a DELETE silently (success, zero rows), so every role removal
+// reads its rows back and reports a removal that did not happen.
+const ROLE_NOT_REMOVED_MESSAGE =
+  "Nothing was removed. The role may already be gone, or you may not have permission to remove it.";
+
+function assertRoleRemoved(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error(ROLE_NOT_REMOVED_MESSAGE);
   }
 }
 
@@ -887,11 +899,12 @@ export async function removeTeamUserRoleAssignment(
       .eq("event_id", eventId);
   }
 
-  const { error } = await query;
+  const { data, error } = await query.select("id");
 
   if (error) {
     throw new Error(error.message || "Failed to remove team role");
   }
+  assertRoleRemoved(data);
 }
 
 export async function removeEventUserRoleAssignment(assignmentId, userId, roleId, eventId) {
@@ -912,9 +925,10 @@ export async function removeEventUserRoleAssignment(assignmentId, userId, roleId
     query = query.eq("user_id", userId).eq("event_id", eventId).eq("role_id", normalizedRoleId);
   }
 
-  const { error } = await query;
+  const { data, error } = await query.select("id");
 
   if (error) {
     throw new Error(error.message || "Failed to remove event role");
   }
+  assertRoleRemoved(data);
 }

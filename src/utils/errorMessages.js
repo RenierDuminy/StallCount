@@ -163,6 +163,21 @@ export function describeError(error, options = {}) {
   return `${prefix}: ${code ? `${tail} (${code})` : tail}`;
 }
 
+/**
+ * A load failure worded for a public visitor: plain words, no codes, no driver
+ * text. `subject` names what could not load ("this match", "events").
+ * Staff pages keep describeError, whose detail an operator can act on.
+ */
+export function describePublicError(error, subject = "this page") {
+  if (isOffline()) {
+    return "You're offline. Reconnect and try again.";
+  }
+  if (isNetworkError(error)) {
+    return "We couldn't reach StallCount. Check your connection and try again.";
+  }
+  return `We couldn't load ${subject}. Please try again.`;
+}
+
 // Compact banner text for the offline/queue state, shown outside a catch block.
 export function describeQueuedWrite(action = "Changes") {
   return isOffline()
