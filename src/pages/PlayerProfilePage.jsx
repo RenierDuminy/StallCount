@@ -77,12 +77,21 @@ export default function PlayerProfilePage() {
     });
   }, [rows]);
 
+  // A link from an event's roster asks for that event, but the player may have
+  // no stats in it (a stats row exists only for a match in which they
+  // recorded something). The dropdown cannot show an event it does not list,
+  // so it read "All events" over an empty table; show all events instead.
+  const activeEventFilter =
+    loading || eventFilter === "all" || eventOptions.some((option) => option.id === eventFilter)
+      ? eventFilter
+      : "all";
+
   const filteredRows = useMemo(() => {
-    if (eventFilter === "all") {
+    if (activeEventFilter === "all") {
       return rows;
     }
-    return rows.filter((row) => row.match?.event?.id === eventFilter);
-  }, [eventFilter, rows]);
+    return rows.filter((row) => row.match?.event?.id === activeEventFilter);
+  }, [activeEventFilter, rows]);
 
   const profile = useMemo(() => {
     if (!filteredRows.length) return null;
@@ -130,22 +139,22 @@ export default function PlayerProfilePage() {
   }, [filteredRows]);
 
   useEffect(() => {
-    if (eventFilter === "all") {
+    if (activeEventFilter === "all") {
       if (searchParams.has("eventId")) {
         setSearchParams({}, { replace: true });
       }
       return;
     }
 
-    if (searchParams.get("eventId") !== eventFilter) {
-      setSearchParams({ eventId: eventFilter }, { replace: true });
+    if (searchParams.get("eventId") !== activeEventFilter) {
+      setSearchParams({ eventId: activeEventFilter }, { replace: true });
     }
-  }, [eventFilter, searchParams, setSearchParams]);
+  }, [activeEventFilter, searchParams, setSearchParams]);
 
   const backToPlayersHref =
-    (eventFilter !== "all" &&
+    (activeEventFilter !== "all" &&
       getEventSectionPath(
-        eventOptions.find((option) => option.id === eventFilter),
+        eventOptions.find((option) => option.id === activeEventFilter),
         EVENT_SECTIONS.PLAYERS,
       )) ||
     "/players";
@@ -165,9 +174,9 @@ export default function PlayerProfilePage() {
   );
 
   const showCallahans = filteredRows.some((row) => (row.callahans || 0) > 0);
-  const showEventInRows = eventFilter === "all" && eventOptions.length > 1;
+  const showEventInRows = activeEventFilter === "all" && eventOptions.length > 1;
   const selectedEventName =
-    eventFilter !== "all" ? eventOptions.find((option) => option.id === eventFilter)?.name : null;
+    activeEventFilter !== "all" ? eventOptions.find((option) => option.id === activeEventFilter)?.name : null;
 
   // The layout follows the width the page actually has (container queries),
   // not the screen size, so a half-screen window is treated like a tablet:
@@ -201,7 +210,7 @@ export default function PlayerProfilePage() {
                 <Field className="w-full @lg:max-w-xs" label="Event" htmlFor="player-event-filter">
                   <Select
                     id="player-event-filter"
-                    value={eventFilter}
+                    value={activeEventFilter}
                     onChange={(event) => setEventFilter(event.target.value)}
                   >
                     <option value="all">All events</option>
@@ -238,7 +247,7 @@ export default function PlayerProfilePage() {
             variant="light"
             className="border border-dashed border-[var(--sc-surface-light-border)] bg-white/70 p-4 text-center text-sm text-[var(--sc-surface-light-ink)]/70 sm:p-6"
           >
-            {eventFilter === "all"
+            {activeEventFilter === "all"
               ? "No stats recorded for this player yet."
               : "No stats recorded for this player in the selected event."}
           </Panel>

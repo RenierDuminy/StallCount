@@ -629,11 +629,14 @@ a:focus-visible {
 
 /* The Matches page's event and match picker card: the same side padding as
    the page's cards below it (.matches-compact-shell), so it is as wide as
-   they are, instead of .sc-shell's 4–10% on wide screens. Only the sides:
-   the header keeps .sc-shell's top and bottom padding. */
+   they are, instead of .sc-shell's 4–10% on wide screens. No bottom padding:
+   the page's cards start straight after it, so the gap below the match
+   heading card is .matches-compact-shell's top padding alone, the same as
+   between the cards below (12px, 24px from 640px). The top keeps .sc-shell's. */
 .matches-header-shell {
   padding-left: 0.5rem;
   padding-right: 0.5rem;
+  padding-bottom: 0;
 }
 
 @media (min-width: 640px) {

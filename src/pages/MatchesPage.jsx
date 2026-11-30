@@ -26,8 +26,8 @@ import { getRoleCatalog } from "../services/userService";
 import { getAccessibleScorekeeperEventIds } from "../utils/accessControl";
 import { MODULAR_SCOREKEEPER_MENU_PATH } from "./scorekeeper/scorekeeperConstants";
 import { buildVenueMapsUrl } from "../utils/mapsLink";
+import { getEventPagePath } from "./eventWorkspaces";
 import { describePublicError } from "../utils/errorMessages";
-import { HomeScoreboard } from "./home/HomeScoreboard";
 
 const SERIES_COLORS = {
   teamA: "var(--sc-team-a)",
@@ -132,8 +132,6 @@ const hasRecordedScore = (match) =>
 // and waiting for kick-off.
 const SCOREABLE_MATCH_STATUSES = new Set([MATCH_STATUS.SCHEDULED, MATCH_STATUS.INITIALIZED]);
 
-const resolveMatchVenueName = (match) => match?.venue?.name || match?.venue?.city || "Venue TBC";
-
 // "Updated 20 s ago", re-rendered every 10 s on its own so the page around it
 // does not re-render.
 function UpdatedAgo({ at }) {
@@ -150,54 +148,66 @@ function UpdatedAgo({ at }) {
 }
 
 /**
- * The match at the top of the page, which every notification opens: the two
- * teams with their scores once the match is under way or played (the home
- * page's scoreboard), otherwise "A vs B", with the status, start time, field
- * and stream link. A forfeit shows no score (it carries none, WFDF A7.3.5).
+ * The page's heading: the match itself, left, middle, right. Team A on the
+ * left, team B on the right, and the middle changes with the state: the score
+ * once the match is under way or played, otherwise "vs". Beneath it, only the
+ * live tag (with "Updated … ago") and the media link: the date, start time and
+ * field are in Match analytics, and the cards below describe every other
+ * state. A forfeit shows no score (it carries none, WFDF A7.3.5). The three columns stay side by side at
+ * every width, so on a phone the names wrap, up to two lines, rather than the
+ * score leaving the middle. No text is muted: it is read outdoors.
  */
-function MatchHeadline({ match, media, lastUpdatedAt }) {
+function MatchHeadline({ match, event, media, lastUpdatedAt }) {
   const live = isMatchLive(match.status);
   const showScore = !isForfeitStatus(match.status) && (live || isConcludedStatus(match.status));
-  const venue = match.venue?.name || null;
+  const scoreA = Number.isFinite(match.score_a) ? match.score_a : 0;
+  const scoreB = Number.isFinite(match.score_b) ? match.score_b : 0;
+  const eventName = event?.name || match.event?.name || null;
+  const nameClass =
+    "min-w-0 break-words text-lead font-semibold leading-tight text-ink [hyphens:auto] line-clamp-2 sm:text-title";
+
   return (
-    <section className="sc-card-muted p-4 md:col-span-2" aria-label="Match">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
+    <section className="sc-card-base mt-3 px-2 py-3 text-center sm:mt-6 sm:px-6 sm:py-4" aria-label="Match">
+      <div className="mx-auto max-w-2xl space-y-1.5">
+        {eventName ? (
+          <p className="text-small text-ink">
+            {event ? (
+              <Link to={getEventPagePath(event)} className="sc-theme-link">
+                {eventName}
+              </Link>
+            ) : (
+              eventName
+            )}
+          </p>
+        ) : null}
+        <h1 className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-6">
+          <span className={`${nameClass} text-right`}>{match.team_a?.name || "TBC"}</span>
+          {showScore ? (
+            <span className="whitespace-nowrap text-stat-md font-bold tabular-nums text-ink sm:text-stat">
+              {scoreA}
+              <span className="px-1 sm:px-1.5" aria-label="to">
+                –
+              </span>
+              {scoreB}
+            </span>
+          ) : (
+            <span className="text-title font-semibold text-ink">vs</span>
+          )}
+          <span className={`${nameClass} text-left`}>{match.team_b?.name || "TBC"}</span>
+        </h1>
+        {live || media ? (
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-small text-ink">
             {live ? (
               <span className="home-tag is-live">
                 <span className="home-live-dot" aria-hidden="true" />
                 {formatMatchStatusLabel(match)}
               </span>
-            ) : (
-              <span className="font-semibold text-ink">{formatMatchStatusLabel(match)}</span>
-            )}
-            <span>{formatKickoff(match.start_time)}</span>
-            {venue ? <span>{venue}</span> : null}
+            ) : null}
+            {media ? (
+              <MatchMediaButton media={media} className="h-14 w-14 shrink-0" iconClassName="h-[2.2rem] w-[2.2rem]" />
+            ) : null}
+            {live && lastUpdatedAt ? <UpdatedAgo at={lastUpdatedAt} /> : null}
           </div>
-          {showScore ? (
-            // Capped so the scores sit near the names on a wide screen.
-            <div className="max-w-xl">
-              <HomeScoreboard match={match} size="lg" />
-            </div>
-          ) : (
-            <p className="text-title font-semibold text-ink">
-              {match.team_a?.name || "TBC"} <span className="text-ink-muted">vs</span>{" "}
-              {match.team_b?.name || "TBC"}
-            </p>
-          )}
-          {live ? (
-            <p className="text-caption text-ink-muted">
-              <UpdatedAgo at={lastUpdatedAt} />
-            </p>
-          ) : null}
-        </div>
-        {media ? (
-          <MatchMediaButton
-            media={media}
-            className="shrink-0 sm:h-14 sm:w-14"
-            iconClassName="h-[1.1rem] w-[1.1rem] sm:h-[2.2rem] sm:w-[2.2rem]"
-          />
         ) : null}
       </div>
     </section>
@@ -555,6 +565,11 @@ export default function MatchesPage() {
   // plus the score and kick-off in the description. Only once the match the
   // URL names has loaded, so the list page keeps its generic title.
   const searchMatch = routeMatchId && selectedMatch?.id === routeMatchId ? selectedMatch : null;
+  // The match's event row from the picker lists, which carry the slug for its
+  // link. null until the lists load; the heading then shows the name unlinked.
+  const selectedMatchEvent = selectedMatch
+    ? [...currentEvents, ...pastEvents].find((event) => event.id === selectedMatch.event_id) || null
+    : null;
   const searchEventName = searchMatch
     ? [...currentEvents, ...pastEvents].find((event) => event.id === searchMatch.event_id)?.name || ""
     : "";
@@ -731,11 +746,16 @@ export default function MatchesPage() {
                 </div>
               </div>
             </label>
-            {selectedMatch && (
-              <MatchHeadline match={selectedMatch} media={matchMediaDetails} lastUpdatedAt={lastUpdatedAt} />
-            )}
           </div>
         </div>
+        {selectedMatch && !logsError ? (
+          <MatchHeadline
+            match={selectedMatch}
+            event={selectedMatchEvent}
+            media={matchMediaDetails}
+            lastUpdatedAt={lastUpdatedAt}
+          />
+        ) : null}
       </header>
 
       <main className="sc-shell matches-compact-shell space-y-3 py-2 sm:space-y-6 sm:py-4">
@@ -919,9 +939,8 @@ function MatchPickerSteps() {
   );
 }
 
+// The teams are in the heading above it.
 function MatchStatusPlaceholder({ match, copy, showScoreButton = false }) {
-  const teamA = match?.team_a?.name || "TBC";
-  const teamB = match?.team_b?.name || "TBC";
   // Directions only for a match people are still heading to; postponed and
   // canceled matches share this card but have nowhere to go yet.
   const mapsUrl = SCOREABLE_MATCH_STATUSES.has((match?.status || "").toLowerCase())
@@ -929,13 +948,10 @@ function MatchStatusPlaceholder({ match, copy, showScoreButton = false }) {
     : null;
   return (
     <section className="sc-card-base space-y-2 p-6 text-center sm:p-10">
-      <p className="text-sm font-semibold text-ink-muted">
-        {teamA} vs. {teamB}
-      </p>
       <h2 className="text-xl font-semibold text-ink">{copy.heading}</h2>
       {copy.body ? <p className="text-sm text-ink-muted">{copy.body}</p> : null}
       <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-        {formatKickoff(match?.start_time)} &middot; {resolveMatchVenueName(match)}
+        {formatKickoff(match?.start_time)} &middot; {match?.venue?.name || match?.venue?.city || "Venue TBC"}
       </p>
       {mapsUrl || showScoreButton ? (
         <div className="flex flex-wrap justify-center gap-2 pt-3">
@@ -956,71 +972,19 @@ function MatchStatusPlaceholder({ match, copy, showScoreButton = false }) {
   );
 }
 
+// The score is in the heading above it; with no log there is no Match
+// analytics card, so the date and field are given here.
 function UnloggedMatchCard({ match }) {
-  const teamA = match?.team_a?.name || "Team A";
-  const teamB = match?.team_b?.name || "Team B";
-  const scoreA = Number.isFinite(match?.score_a) ? match.score_a : null;
-  const scoreB = Number.isFinite(match?.score_b) ? match.score_b : null;
-  const teamAWon = scoreA != null && scoreB != null && scoreA > scoreB;
-  const teamBWon = scoreA != null && scoreB != null && scoreB > scoreA;
-
+  const venue = match?.venue?.name || match?.venue?.city || null;
   return (
-    <section className="sc-card-base space-y-4 p-4 sm:p-6">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold text-ink">Match log unavailable</h2>
-        <p className="text-sm text-ink-muted">
-          A point-by-point log was not recorded for this match. The details below reflect the
-          information that is available.
-        </p>
-      </div>
-      <div className="sc-card-muted grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Final score</p>
-          <div className="flex items-center justify-center gap-3 py-1">
-            <span
-              className={
-                teamAWon
-                  ? "text-right text-base font-bold text-ink"
-                  : "text-right text-sm font-semibold text-ink-muted"
-              }
-            >
-              {teamA}
-            </span>
-            <span
-              className={teamAWon ? "text-2xl font-bold text-ink" : "text-lg font-bold text-ink-muted"}
-            >
-              {scoreA ?? "-"}
-            </span>
-            <span className="text-sm font-semibold text-ink-muted">-</span>
-            <span
-              className={teamBWon ? "text-2xl font-bold text-ink" : "text-lg font-bold text-ink-muted"}
-            >
-              {scoreB ?? "-"}
-            </span>
-            <span
-              className={
-                teamBWon
-                  ? "text-left text-base font-bold text-ink"
-                  : "text-left text-sm font-semibold text-ink-muted"
-              }
-            >
-              {teamB}
-            </span>
-          </div>
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Date &amp; time</p>
-          <p className="text-sm font-semibold text-ink">{formatKickoff(match?.start_time)}</p>
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Venue</p>
-          <p className="text-sm font-semibold text-ink">{resolveMatchVenueName(match)}</p>
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Status</p>
-          <p className="text-sm font-semibold text-ink">{formatMatchStatusLabel(match)}</p>
-        </div>
-      </div>
+    <section className="sc-card-base space-y-1 p-4 sm:p-6">
+      <h2 className="text-lg font-semibold text-ink">Match log unavailable</h2>
+      <p className="text-sm text-ink-muted">
+        A point-by-point log was not recorded for this match, so only the final score is available.
+      </p>
+      <p className="text-sm text-ink">
+        {[formatKickoff(match?.start_time), venue].filter(Boolean).join(" · ")}
+      </p>
     </section>
   );
 }
@@ -3061,6 +3025,27 @@ function buildMatchInsights({
       })(),
     },
   );
+
+  // Where the field is, then the field ("Coetzenburg, Field 2"), last. Left
+  // out with no venue (a scrimmage has none).
+  const fieldName =
+    [match.venue?.location, match.venue?.name || match.venue?.city]
+      .map((part) => (typeof part === "string" ? part.trim() : ""))
+      .filter(Boolean)
+      .join(", ") || null;
+  if (fieldName) {
+    const mapsUrl = buildVenueMapsUrl(match.venue);
+    matchRows.push({
+      label: "Field",
+      value: mapsUrl ? (
+        <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="sc-theme-link">
+          {fieldName}
+        </a>
+      ) : (
+        fieldName
+      ),
+    });
+  }
 
   const averageTempo = (() => {
     if (sortedPoints.length < 2 || !Number.isFinite(firstPoint) || !Number.isFinite(lastPoint)) return null;

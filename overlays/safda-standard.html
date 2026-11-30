@@ -158,6 +158,8 @@
         width: 22px;
         height: 36px;
         background: var(--team-bg, #ffffff);
+        /* Black outline drawn inside the swatch, so its size does not change. */
+        box-shadow: inset 0 0 0 2px #000000;
       }
 
       .sa-score {
@@ -809,7 +811,7 @@
       #matchStatusBanner #matchStatusTeamA { grid-column: 2; justify-self: end; }
       #matchStatusBanner #matchStatusTeamB { grid-column: 4; justify-self: start; }
       /* The image box is the image itself (fixed height, width from its own
-         proportions), so the colour behind it never shows past its edges. */
+         proportions). */
       #matchStatusBanner .sa-ms-logo {
         grid-row: 2;
         height: 55px;
@@ -819,10 +821,9 @@
         display: none;
       }
       #matchStatusBanner .sa-ms-logo.has-image { display: block; }
-      /* Logos are usually drawn in the kit's inverse (white on a dark kit), so
-         each sits on a square of its team's current colour. */
-      #matchStatusBanner .sa-ms-logo--a { grid-column: 1; background: var(--sa-team-a-bg, #111111); }
-      #matchStatusBanner .sa-ms-logo--b { grid-column: 5; background: var(--sa-team-b-bg, #111111); }
+      /* Logos carry their own background, so none is drawn behind them. */
+      #matchStatusBanner .sa-ms-logo--a { grid-column: 1; }
+      #matchStatusBanner .sa-ms-logo--b { grid-column: 5; }
       #matchStatusBanner .matchstatus-score {
         grid-column: 3;
         grid-row: 2;
@@ -1861,26 +1862,6 @@
       })();
     </script>
     <script>
-      // Match info: copy each team's current colour (set on the scoreboard by
-      // the runtime) onto the card, as the background behind its logo.
-      (function () {
-        var card = document.getElementById('matchStatusBanner');
-        if (!card) return;
-        function sync() {
-          [['teamABox', '--sa-team-a-bg'], ['teamBBox', '--sa-team-b-bg']].forEach(function (pair) {
-            var box = document.getElementById(pair[0]);
-            var colour = box ? box.style.getPropertyValue('--team-bg').trim() : '';
-            if (colour) card.style.setProperty(pair[1], colour);
-            else card.style.removeProperty(pair[1]);
-          });
-        }
-        ['teamABox', 'teamBBox'].forEach(function (id) {
-          var box = document.getElementById(id);
-          if (box) new MutationObserver(sync).observe(box, { attributes: true, attributeFilter: ['style'] });
-        });
-        sync();
-      })();
-
       // Match info: team logos (from the control room) on the outer sides.
       (function () {
         [['saMsLogoA', 'stallcount:logo-team-a'], ['saMsLogoB', 'stallcount:logo-team-b']].forEach(function (pair) {
