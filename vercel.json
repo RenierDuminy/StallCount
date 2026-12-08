@@ -40,6 +40,8 @@
   ],
   "rewrites": [
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    { "source": "/api/v1", "destination": "/api/public-v1" },
+    { "source": "/api/v1/:path*", "destination": "/api/public-v1?path=:path*" },
     { "source": "/calendar/:event([0-9a-fA-F-]{36}).ics", "destination": "/api/calendar?event=:event" },
     {
       "source": "/calendar/:event([0-9a-fA-F-]{36})/:team([0-9a-fA-F-]{36}).ics",

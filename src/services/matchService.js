@@ -6,8 +6,9 @@ import {
   ALL_STATUS_CODES,
   CLOSED_STATUSES,
   CONCLUDED_STATUSES,
+  IN_PROGRESS_STATUSES,
   MATCH_STATUS,
-  OPEN_MATCH_STATUSES,
+  PENDING_STATUSES,
 } from "../constants/statusCodes";
 
 const RECENT_MATCHES_CACHE_TTL_MS = 15 * 1000;
@@ -95,31 +96,47 @@ const MATCH_FIELDS_WITH_REQUIRED_EVENT = MATCH_FIELDS.replace(
   "event:events!matches_event_id_fkey!inner (",
 );
 
+// Live and halftime matches are read on their own, so they can never be pushed
+// out by the limit. In one query ordered by start time, a busy morning's
+// pending fixtures (up to 12 hours old) filled every slot and the home page
+// featured "Up next" while a match was live. Live first, then pending by start.
+const IN_PROGRESS_MATCH_LIMIT = 24;
+
 export async function getOpenMatches(limit = 12, options = {}) {
   return getCachedQuery(
     `matches:open:${limit}`,
     async () => {
-      const { data, error } = await supabase
-        .from("matches")
-        .select(MATCH_FIELDS_WITH_REQUIRED_EVENT)
-        // Canonical codes only. The previous list included "ready" and
-        // "pending", which are not in match_status and matched nothing, and
-        // omitted "halftime", so a match dropped off this surface mid-game.
-        .in("status", OPEN_MATCH_STATUSES)
-        // Applied in SQL so closed-event fixtures never consume the `limit`.
-        .or(OPEN_EVENT_FILTER, { referencedTable: "event" })
-        // A pending fixture whose start is over 12 hours past was never marked
-        // played; leave it out here so it cannot use up the limit (the home page
-        // would drop it anyway). Live and halftime matches always count.
-        .or(`status.in.(live,halftime),start_time.is.null,start_time.gte.${new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString()}`)
-        .order("start_time", { ascending: true })
-        .limit(limit);
+      const [inProgress, pending] = await Promise.all([
+        supabase
+          .from("matches")
+          .select(MATCH_FIELDS_WITH_REQUIRED_EVENT)
+          .in("status", IN_PROGRESS_STATUSES)
+          // Applied in SQL so closed-event fixtures never consume the `limit`.
+          .or(OPEN_EVENT_FILTER, { referencedTable: "event" })
+          .order("start_time", { ascending: true })
+          .limit(IN_PROGRESS_MATCH_LIMIT),
+        supabase
+          .from("matches")
+          .select(MATCH_FIELDS_WITH_REQUIRED_EVENT)
+          // Canonical codes only ("ready"/"pending" were never valid codes).
+          .in("status", PENDING_STATUSES)
+          .or(OPEN_EVENT_FILTER, { referencedTable: "event" })
+          // A pending fixture whose start is over 12 hours past was never marked
+          // played; leave it out here so it cannot use up the limit (the home page
+          // would drop it anyway).
+          .or(`start_time.is.null,start_time.gte.${new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString()}`)
+          .order("start_time", { ascending: true })
+          .limit(limit),
+      ]);
 
-      if (error) {
-        throw fromSupabaseError(error, "Failed to load open matches");
+      if (inProgress.error) {
+        throw fromSupabaseError(inProgress.error, "Failed to load open matches");
+      }
+      if (pending.error) {
+        throw fromSupabaseError(pending.error, "Failed to load open matches");
       }
 
-      return data ?? [];
+      return [...(inProgress.data ?? []), ...(pending.data ?? [])];
     },
     { ttlMs: OPEN_MATCHES_CACHE_TTL_MS, forceRefresh: Boolean(options.forceRefresh) },
   );

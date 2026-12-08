@@ -6,6 +6,7 @@ import { SectionShell } from "../components/ui/primitives";
 import usePersistentState from "../hooks/usePersistentState";
 import { getEventsList } from "../services/leagueService";
 import { describeError } from "../utils/errorMessages";
+import ApiClientsPanel from "./sysAdmin/ApiClientsPanel";
 import DataBrowser from "./sysAdmin/DataBrowser";
 import DiagnosticsPanel from "./sysAdmin/DiagnosticsPanel";
 
@@ -13,6 +14,7 @@ const TABS = [
   { key: "data", label: "Data" },
   { key: "diagnostics", label: "Diagnostics" },
   { key: "season-report", label: "Season report" },
+  { key: "api-keys", label: "API keys" },
 ];
 const TAB_KEYS = new Set(TABS.map((tab) => tab.key));
 
@@ -106,6 +108,7 @@ export default function SysAdminPage() {
         {tab === "data" ? <DataBrowser /> : null}
         {tab === "diagnostics" ? <DiagnosticsPanel /> : null}
         {tab === "season-report" ? <SeasonReportTab /> : null}
+        {tab === "api-keys" ? <ApiClientsPanel /> : null}
       </SectionShell>
     </div>
   );

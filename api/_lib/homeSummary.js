@@ -16,7 +16,6 @@
 
 const IN_PROGRESS_STATUSES = ["live", "halftime"];
 const PENDING_STATUSES = ["scheduled", "initialized", "postponed"];
-const OPEN_MATCH_STATUSES = [...IN_PROGRESS_STATUSES, ...PENDING_STATUSES];
 const CLOSED_STATUSES = ["completed", "finished", "canceled", "forfeit", "forfeit_teamA", "forfeit_teamB"];
 const CONCLUDED_STATUSES = ["completed", "finished"];
 
@@ -124,19 +123,30 @@ export async function buildHomeSummary(supabase, section, limits) {
 
   if (section === "hero") {
     const results = await Promise.all([
+      // Live and halftime read on their own so the limit cannot push them out
+      // (see getOpenMatches in matchService.js); live first, then pending.
       settle(
-        supabase
-          .from("matches")
-          .select(MATCH_FIELDS_WITH_REQUIRED_EVENT)
-          .in("status", OPEN_MATCH_STATUSES)
-          .or(OPEN_EVENT_FILTER, { referencedTable: "event" })
-          // A pending fixture whose start is over 12 hours past was never marked
-          // played; leave it out here so it cannot use up the limit (the home page
-          // would drop it anyway). Live and halftime matches always count.
-          .or(`status.in.(live,halftime),start_time.is.null,start_time.gte.${new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString()}`)
-          .order("start_time", { ascending: true })
-          .limit(limits.openMatches)
-          .then(unwrap("upcoming matches")),
+        Promise.all([
+          supabase
+            .from("matches")
+            .select(MATCH_FIELDS_WITH_REQUIRED_EVENT)
+            .in("status", IN_PROGRESS_STATUSES)
+            .or(OPEN_EVENT_FILTER, { referencedTable: "event" })
+            .order("start_time", { ascending: true })
+            .limit(24)
+            .then(unwrap("live matches")),
+          supabase
+            .from("matches")
+            .select(MATCH_FIELDS_WITH_REQUIRED_EVENT)
+            .in("status", PENDING_STATUSES)
+            .or(OPEN_EVENT_FILTER, { referencedTable: "event" })
+            // A pending fixture whose start is over 12 hours past was never marked
+            // played; leave it out here so it cannot use up the limit.
+            .or(`start_time.is.null,start_time.gte.${new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString()}`)
+            .order("start_time", { ascending: true })
+            .limit(limits.openMatches)
+            .then(unwrap("upcoming matches")),
+        ]).then(([live, pending]) => [...(live ?? []), ...(pending ?? [])]),
       ),
       settle(
         supabase

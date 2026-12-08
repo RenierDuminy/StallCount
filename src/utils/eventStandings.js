@@ -58,7 +58,7 @@ import {
   isForfeitStatus,
   rankByWfdf,
   resolveMatchScores,
-} from "./standings";
+} from "./standings.js";
 // The server's Swiss engine, imported rather than copied so the public table
 // can never rank a draw differently from the pairings. It is pure (no imports).
 import { computeSwissState } from "../../api/_lib/swissDraw.js";

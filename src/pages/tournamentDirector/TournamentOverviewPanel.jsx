@@ -491,6 +491,11 @@ function getStatusBadgeClass(status) {
   if (normalized === "canceled" || isForfeitStatus(normalized)) {
     return "border-rose-200 bg-rose-50 text-rose-700";
   }
+  if (normalized === "initialized") {
+    // The scorekeeper's amber for an initialised match ("Match needs to be
+    // initialised" notice), so it no longer reads like scheduled.
+    return "border-amber-300 bg-amber-50 text-amber-900";
+  }
   if (normalized === "scheduled") {
     return "border-slate-300 bg-slate-100 text-slate-600";
   }

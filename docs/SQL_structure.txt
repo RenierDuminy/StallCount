@@ -2,10 +2,41 @@
 -- Table order and constraints may not be valid for execution.
 -- Generated 2026-11-08 from the live database (docs/db-export.sql).
 -- Checked against the live database 2026-11-28 (same tables, columns, types and keys).
+-- 2026-12-08: api_clients, api_usage_daily and matches.updated_at added for the public API
+-- (docs/public-api.sql, applied by hand).
 
 CREATE TABLE public.abba_line (
   line text NOT NULL,
   CONSTRAINT abba_line_pkey PRIMARY KEY (line)
+);
+CREATE TABLE public.api_clients (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  contact_email text,
+  notes text,
+  key_prefix text NOT NULL,
+  key_hash text NOT NULL,
+  per_minute_limit integer NOT NULL DEFAULT 60,
+  per_day_limit integer NOT NULL DEFAULT 10000,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  created_by uuid DEFAULT auth.uid(),
+  revoked_at timestamp with time zone,
+  last_used_at timestamp with time zone,
+  minute_window timestamp with time zone,
+  minute_count integer NOT NULL DEFAULT 0,
+  CONSTRAINT api_clients_pkey PRIMARY KEY (id),
+  CONSTRAINT api_clients_key_hash_key UNIQUE (key_hash),
+  CONSTRAINT api_clients_key_hash_check CHECK ((key_hash ~ '^[0-9a-f]{64}$'::text)),
+  CONSTRAINT api_clients_per_minute_limit_check CHECK ((per_minute_limit > 0)),
+  CONSTRAINT api_clients_per_day_limit_check CHECK ((per_day_limit > 0)),
+  CONSTRAINT api_clients_created_by_fkey FOREIGN KEY (created_by) REFERENCES profiles(id) ON DELETE SET NULL
+);
+CREATE TABLE public.api_usage_daily (
+  client_id uuid NOT NULL,
+  day date NOT NULL,
+  requests integer NOT NULL DEFAULT 0,
+  CONSTRAINT api_usage_daily_pkey PRIMARY KEY (client_id, day),
+  CONSTRAINT api_usage_daily_client_id_fkey FOREIGN KEY (client_id) REFERENCES api_clients(id) ON DELETE CASCADE
 );
 CREATE TABLE public.audit_log (
   id bigint NOT NULL DEFAULT nextval('audit_log_id_seq'::regclass),
@@ -228,6 +259,7 @@ CREATE TABLE public.matches (
   team_a_confirmed_by uuid,
   team_b_confirmed_at timestamp with time zone,
   team_b_confirmed_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT matches_pkey PRIMARY KEY (id),
   CONSTRAINT matches_division_id_fkey FOREIGN KEY (division_id) REFERENCES divisions(id) ON DELETE SET NULL,
   CONSTRAINT matches_event_id_fkey FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
