@@ -282,9 +282,15 @@ async function listEventMatches(db, [eventKey], query) {
 // GET /events/{event}/standings
 // ---------------------------------------------------------------------------
 
-const toPublicStandingRow = (row, rank) => ({
+// `teamById` fills in what a row lacks: the Swiss engine's rows carry no short
+// name, so without it the same team read differently in two tables.
+const toPublicStandingRow = (row, rank, teamById = new Map()) => ({
   rank,
-  team: toPublicTeam({ id: row.id, name: row.name, short_name: row.shortName ?? row.short_name }),
+  team: toPublicTeam({
+    id: row.id,
+    name: row.name ?? teamById.get(row.id)?.name,
+    short_name: row.shortName ?? row.short_name ?? teamById.get(row.id)?.short_name,
+  }),
   played: Number.isInteger(row.played) ? row.played : null,
   wins: row.wins ?? 0,
   losses: row.losses ?? 0,
@@ -311,6 +317,13 @@ async function getEventStandings(db, [eventKey], query) {
   const finals = new Map(
     buildFinalStandings({ eventData, matches, brackets, modeByDivision }).map((table) => [table.id, table]),
   );
+  const teamById = new Map();
+  eventData.divisions.forEach((division) =>
+    division.pools.forEach((pool) => pool.teams.forEach((entry) => teamById.set(entry.team.id, entry.team))),
+  );
+  matches.forEach((match) =>
+    [match.team_a, match.team_b].forEach((team) => team?.id && !teamById.has(team.id) && teamById.set(team.id, team)),
+  );
 
   const divisions = eventData.divisions
     .filter((division) => !params.division || division.id === params.division)
@@ -331,7 +344,11 @@ async function getEventStandings(db, [eventKey], query) {
                   pool: toPublicPool(pool),
                   format: swiss ? "swiss" : "round_robin",
                   rows: rows.map((row, index) =>
-                    toPublicStandingRow(swiss ? { ...row, played: undefined } : row, swiss ? row.rank ?? index + 1 : index + 1),
+                    toPublicStandingRow(
+                      swiss ? { ...row, played: undefined } : row,
+                      swiss ? row.rank ?? index + 1 : index + 1,
+                      teamById,
+                    ),
                   ),
                 };
               }),
@@ -340,7 +357,7 @@ async function getEventStandings(db, [eventKey], query) {
               scope: final.mode === "playoffs" ? "playoffs" : "all_games",
               rows: final.rows.map((row) => {
                 const rankText = String(row.rank ?? "");
-                const { rank: _rank, ...rest } = toPublicStandingRow(row, null);
+                const { rank: _rank, ...rest } = toPublicStandingRow(row, null, teamById);
                 return { place: Number.parseInt(rankText, 10) || null, tied: rankText.endsWith("="), ...rest };
               }),
             }
@@ -707,7 +724,11 @@ async function getPlayer(db, [playerId], query) {
 // Routing
 // ---------------------------------------------------------------------------
 
-/** [pattern, handler]; `*` is a path parameter. */
+/**
+ * [pattern, handler]; `*` is a path parameter. A new route also needs an entry
+ * in PUBLIC_API_ENDPOINTS (openapi.js), which feeds the OpenAPI description
+ * and the guide page.
+ */
 export const ROUTES = [
   [["events"], listEvents],
   [["events", "*"], getEvent],

@@ -1,30 +1,70 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { isIOSDevice, isStandaloneApp } from "../utils/installEnvironment";
+import { useAuth } from "../context/AuthContext";
+import { getSubscriptions } from "../services/subscriptionService";
 
 // Dismissible pointer from an event page to the Notifications page, where a
 // visitor can follow teams and players. The link pre-selects this event
-// (NotificationsPage reads ?targetType=&targetId=). Dismissal is remembered
-// per event, so a new event shows it again.
+// (NotificationsPage reads ?targetType=&targetId=).
+// - Dismissing it hides it on every event (since 2026-12-14; it used to be
+//   per event, so each new event asked again). Old per-event dismissals are
+//   left alone: they still hide it for that event.
+// - A signed-in visitor who already follows this event, or one of its
+//   divisions, never sees it. It waits for their follows to load, so it does
+//   not flash up and vanish.
 
-const dismissKey = (eventId) => `stallcount:event-follow-notice-dismissed:${eventId}`;
+const DISMISS_KEY = "stallcount:event-follow-notice-dismissed";
+const legacyDismissKey = (eventId) => `${DISMISS_KEY}:${eventId}`;
 
 function readDismissed(eventId) {
   try {
-    return window.localStorage.getItem(dismissKey(eventId)) === "1";
+    return (
+      window.localStorage.getItem(DISMISS_KEY) === "1" ||
+      window.localStorage.getItem(legacyDismissKey(eventId)) === "1"
+    );
   } catch {
     return false;
   }
 }
 
-export default function EventFollowNotice({ eventId }) {
+export default function EventFollowNotice({ eventId, divisionIds = [] }) {
+  const { session, loading: authLoading } = useAuth();
+  const profileId = session?.user?.id ?? null;
   const [dismissed, setDismissed] = useState(() => readDismissed(eventId));
+  // null while unknown; signed-out visitors follow nothing.
+  const [follows, setFollows] = useState(null);
 
-  if (!eventId || dismissed) return null;
+  useEffect(() => {
+    if (authLoading || !profileId) return undefined;
+    let cancelled = false;
+    getSubscriptions(profileId)
+      .then((rows) => {
+        if (!cancelled) setFollows(rows || []);
+      })
+      .catch(() => {
+        // Could not tell: show the notice rather than hide it for good.
+        if (!cancelled) setFollows([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, profileId]);
+
+  const knownFollows = authLoading ? null : profileId ? follows : [];
+  if (!eventId || dismissed || knownFollows === null) return null;
+
+  const divisionSet = new Set(divisionIds.filter(Boolean));
+  const followsEvent = knownFollows.some(
+    (row) =>
+      (row.target_type === "event" && row.target_id === eventId) ||
+      (row.target_type === "division" && divisionSet.has(row.target_id)),
+  );
+  if (followsEvent) return null;
 
   const dismiss = () => {
     try {
-      window.localStorage.setItem(dismissKey(eventId), "1");
+      window.localStorage.setItem(DISMISS_KEY, "1");
     } catch {
       // Storage blocked: the notice returns on the next visit.
     }

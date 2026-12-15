@@ -1,6 +1,7 @@
 import { supabase } from "./supabaseClient";
 
-// Keys for the public API (api/public-v1.js), managed on /admin/system.
+// Keys for the public API (api/public-v1.js): admins manage every key on
+// /admin/system; signed-in users manage their own on /user/api (below).
 // Tables: public.api_clients, public.api_usage_daily (docs/public-api.sql,
 // applied by hand). RLS lets admins only read and write them.
 //
@@ -71,4 +72,69 @@ export async function revokeApiClient(id) {
     .select("id");
   if (error) throw error;
   if (!data?.length) throw new Error("The key was not cancelled (already cancelled, or no permission).");
+}
+
+// ---------------------------------------------------------------------------
+// Keys a signed-in user manages themselves (/user/api)
+// ---------------------------------------------------------------------------
+// docs/public-api-self-service.sql: owners read their own rows (RLS) and
+// create and cancel keys only through api_create_own_key / api_revoke_own_key,
+// which enforce at most 3 active keys and 10 new keys a day.
+
+export const MAX_ACTIVE_OWN_KEYS = 3;
+const OWN_KEY_COLUMNS = "id, name, key_prefix, per_minute_limit, per_day_limit, created_at, revoked_at, last_used_at";
+
+/** The signed-in user's keys, newest first, with today's request count. */
+export async function listOwnApiKeys(userId) {
+  const clients = await supabase
+    .from("api_clients")
+    .select(OWN_KEY_COLUMNS)
+    .eq("owner_id", userId)
+    .order("created_at", { ascending: false })
+    .order("id");
+  if (clients.error) throw clients.error;
+  const rows = clients.data || [];
+  if (!rows.length) return [];
+  const usage = await supabase
+    .from("api_usage_daily")
+    .select("client_id, requests")
+    .eq("day", todayUtc())
+    .in("client_id", rows.map((row) => row.id));
+  if (usage.error) throw usage.error;
+  const today = new Map((usage.data || []).map((row) => [row.client_id, row.requests]));
+  return rows.map((row) => ({ ...row, requests_today: today.get(row.id) || 0 }));
+}
+
+/** Create a key for the signed-in user; returns `{ client, key }`. The key is shown once. */
+export async function createOwnApiKey(name) {
+  const key = generateApiKey();
+  const { data, error } = await supabase.rpc("api_create_own_key", {
+    p_name: name.trim(),
+    p_key_hash: await hashApiKey(key),
+    p_key_prefix: key.slice(0, KEY_PREFIX.length + 4),
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row?.out_id) throw new Error("The key was not created.");
+  return {
+    key,
+    client: {
+      id: row.out_id,
+      name: row.out_name,
+      key_prefix: row.out_key_prefix,
+      per_minute_limit: row.out_per_minute_limit,
+      per_day_limit: row.out_per_day_limit,
+      created_at: row.out_created_at,
+      revoked_at: null,
+      last_used_at: null,
+      requests_today: 0,
+    },
+  };
+}
+
+/** Cancel one of the signed-in user's keys. */
+export async function revokeOwnApiKey(id) {
+  const { data, error } = await supabase.rpc("api_revoke_own_key", { p_id: id });
+  if (error) throw error;
+  if (data !== true) throw new Error("The key was not cancelled (already cancelled, or not yours).");
 }

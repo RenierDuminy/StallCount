@@ -2,6 +2,7 @@
 // edge cache headers. Every response the API sends goes through here.
 
 import { createHash } from "node:crypto";
+import { DATA_LICENCE, OPENAPI_URL } from "./openapi.js";
 
 export const API_VERSION = "1";
 
@@ -28,8 +29,11 @@ function setCommonHeaders(res) {
   res.setHeader("Access-Control-Allow-Headers", "X-Api-Key, If-None-Match");
   res.setHeader(
     "Access-Control-Expose-Headers",
-    "ETag, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-StallCount-Api-Version",
+    "ETag, Link, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-StallCount-Api-Version",
   );
+  // RFC 8631 service-desc: where the OpenAPI description is; rel=license: the
+  // data licence. Lets tools find both from any response, errors included.
+  res.setHeader("Link", `<${OPENAPI_URL}>; rel="service-desc", <${DATA_LICENCE.url}>; rel="license"`);
   res.setHeader("Vary", "X-Api-Key");
   res.setHeader("X-StallCount-Api-Version", API_VERSION);
   res.setHeader("X-Robots-Tag", "noindex");
@@ -57,6 +61,35 @@ export function sendError(res, status, code, message, headers = {}) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.status(status).send(JSON.stringify({ error: { code, message } }));
+}
+
+const META_LICENCE = Object.freeze({
+  id: DATA_LICENCE.id,
+  url: DATA_LICENCE.url,
+  attribution: DATA_LICENCE.attribution,
+});
+
+/**
+ * Send a JSON document as it is, without the envelope: the OpenAPI
+ * description, which tools expect bare. Same CORS, cache and ETag handling.
+ */
+export function sendDocument(req, res, document, { cache = "reference" } = {}) {
+  const profile = CACHE_PROFILES[cache] || CACHE_PROFILES.reference;
+  const json = JSON.stringify(document);
+  const etag = `"${createHash("sha1").update(json).digest("base64url")}"`;
+  setCommonHeaders(res);
+  res.setHeader(
+    "Cache-Control",
+    `public, max-age=0, s-maxage=${profile.sMaxAge}, stale-while-revalidate=${profile.swr}`,
+  );
+  res.setHeader("ETag", etag);
+  const ifNoneMatch = String(req.headers?.["if-none-match"] ?? "");
+  if (ifNoneMatch && ifNoneMatch.split(",").map((value) => value.trim()).includes(etag)) {
+    res.status(304).end();
+    return;
+  }
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.status(200).send(json);
 }
 
 /**
@@ -89,6 +122,7 @@ export function sendData(req, res, data, { cache = "reference", meta = {}, heade
       api_version: API_VERSION,
       generated_at: new Date().toISOString(),
       next_cursor: null,
+      licence: META_LICENCE,
       ...meta,
     },
   };

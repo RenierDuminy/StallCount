@@ -3013,6 +3013,111 @@ details[open] > summary.wizard-cursor-pointer::before {
   overflow: hidden;
 }
 
+/* The saved-venue search results: long lists scroll inside the panel. */
+.wizard-venue-list--scroll {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
+/* Compact venue row: name and "City · Location" on one line (wrapping when
+   narrow), map link and actions on the right. */
+.wizard-venue-list:is(ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wizard-venue-compact {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 0.5rem 0.375rem 0.75rem;
+  min-width: 0;
+}
+
+.wizard-venue-compact + .wizard-venue-compact {
+  border-top: 1px solid var(--sc-divider, var(--sc-border));
+}
+
+.wizard-venue-compact__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+}
+
+.wizard-venue-compact__actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.wizard-venue-compact .sc-button {
+  padding-block: 0.25rem;
+}
+
+/* Build outline (right-hand rail). */
+.wizard-outline-heading {
+  font-size: var(--sc-text-caption);
+  font-weight: 600;
+  color: var(--sc-ink-muted);
+}
+
+.wizard-outline-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.wizard-outline-item {
+  display: grid;
+  grid-template-columns: 1rem auto 1fr;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-size: var(--sc-text-small);
+}
+
+.wizard-outline-item__mark {
+  text-align: center;
+  font-weight: 700;
+}
+
+.wizard-outline-item.is-done .wizard-outline-item__mark {
+  color: var(--sc-accent);
+}
+
+.wizard-outline-item.is-missing .wizard-outline-item__mark,
+.wizard-outline-item.is-missing .wizard-outline-item__value {
+  color: var(--sc-ink-muted);
+}
+
+.wizard-outline-item__label {
+  color: var(--sc-ink-muted);
+}
+
+.wizard-outline-item__value {
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wizard-outline-change {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: var(--sc-text-small);
+}
+
+.wizard-outline-divisions {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--sc-divider, var(--sc-border));
+}
+
 .wizard-venue-row {
   position: relative;
   display: grid;

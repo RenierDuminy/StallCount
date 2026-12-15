@@ -28,6 +28,7 @@ import {
   listTemplates,
 } from "../data/bracketTemplates";
 import { parseCoordinates } from "../utils/coordinateParser";
+import { buildVenueMapsUrl } from "../utils/mapsLink";
 
 const STEPS = [
   { key: "event", title: "Event", description: "Baseline context" },
@@ -378,6 +379,13 @@ const formatVenueMetaLabel = (venue) => {
   return `${city} · ${location}`;
 };
 
+// "City · Location" for a compact venue row.
+const formatVenuePlace = (venue) =>
+  [venue?.city, venue?.location]
+    .map((part) => (part || "").trim())
+    .filter(Boolean)
+    .join(" · ") || "No city or location saved";
+
 const formatVenueOptionLabel = (venue) => {
   if (!venue) return "";
   const name = (venue.name || "Unnamed venue").trim() || "Unnamed venue";
@@ -425,6 +433,62 @@ const findTopDivisionTeamSuggestion = (value, divisionTeams = []) => {
 
   return divisionTeams[0] || null;
 };
+
+// The edit picker leaves out events that finished more than this long ago
+// (by end date, else start date). Events without dates are always listed.
+const EDITABLE_EVENT_MONTHS_AFTER_END = 3;
+
+const toLocalDateKey = (date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+const isLongFinishedEvent = (existing, now = new Date()) => {
+  const lastDay = String(existing?.end_date || existing?.start_date || "").slice(0, 10);
+  if (!lastDay) return false;
+  const cutoff = new Date(now);
+  cutoff.setMonth(cutoff.getMonth() - EDITABLE_EVENT_MONTHS_AFTER_END);
+  return lastDay < toLocalDateKey(cutoff);
+};
+
+// Lower case without accents, so "Paarl" finds "paarl" and "Kayamandi" finds
+// "Kayamandí".
+const normalizeSearchText = (value) =>
+  String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+// Every word typed must appear in the venue's name, city, location or notes.
+const venueMatchesSearch = (venue, query) => {
+  const words = normalizeSearchText(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const haystack = normalizeSearchText(
+    [venue?.name, venue?.city, venue?.location, venue?.notes].join(" "),
+  );
+  return words.every((word) => haystack.includes(word));
+};
+
+// "Open in maps" for a venue with coordinates: the device's own maps app
+// (buildVenueMapsUrl), so an organiser can recognise a field by where it is.
+function VenueMapsLink({ venue }) {
+  const mapsUrl = buildVenueMapsUrl(venue);
+  if (!mapsUrl) {
+    return (
+      <span className="wizard-text-muted-xs" title="No map location saved">
+        No map
+      </span>
+    );
+  }
+  return (
+    <a
+      href={mapsUrl}
+      {...(mapsUrl.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+      className="wizard-text-xs"
+      title="Open in your maps app"
+    >
+      Map
+    </a>
+  );
+}
 
 const normalizeSortValue = (value) =>
   typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -771,6 +835,120 @@ const EditIconButton = ({ label = "Edit", className = "", ...props }) => (
   </button>
 );
 
+// ---------------------------------------------------------------------------
+// Build outline (right-hand rail): what is in place so far.
+// ---------------------------------------------------------------------------
+
+const EVENT_TYPE_LABELS = { tournament: "Tournament", league: "League", season: "Season" };
+const RULE_FORMAT_LABELS = { wfdfChampionship: "WFDF Championship", localSimple: "Local Simple" };
+const RULE_DIVISION_LABELS = { mixed: "Mixed", open: "Open", openWomen: "Open/Women", women: "Women" };
+const RULE_ENUM_LABELS = {
+  addOneToHighest: "Add one to highest",
+  none: "None",
+  A: "A (ABBA)",
+  B: "B (Custom)",
+  secondDiscFlipWinner: "Second disc flip winner",
+  home: "Home",
+  away: "Away",
+};
+
+// Every rule the Game configuration form edits, with its label there. The
+// outline lists the ones that differ from the WFDF championship defaults.
+const RULE_SUMMARY_FIELDS = [
+  { path: ["game", "pointTarget"], label: "Point target" },
+  { path: ["game", "timeCapMinutes"], label: "Time cap", unit: "min" },
+  { path: ["game", "timeCapTargetMode"], label: "Time cap target mode" },
+  { path: ["game", "hardCap", "minutesAfterTimeCap"], label: "Hard cap after time cap", unit: "min" },
+  { path: ["half", "halftimePointTarget"], label: "Halftime point target" },
+  { path: ["half", "halftimeCapMinutes"], label: "Halftime cap", unit: "min" },
+  { path: ["half", "halftimeCapTargetMode"], label: "Halftime cap target mode" },
+  { path: ["half", "halftimeBreakMinutes"], label: "Halftime break", unit: "min" },
+  { path: ["clock", "isRunningGameClockEnabled"], label: "Running game clock" },
+  { path: ["timeouts", "perTeamPerGame"], label: "Timeouts per team" },
+  { path: ["timeouts", "durationSeconds"], label: "Timeout duration", unit: "s" },
+  { path: ["interPoint", "offenceOnGoalLineBySeconds"], label: "Offence on goal line", unit: "s" },
+  { path: ["interPoint", "offenceReadyBySeconds"], label: "Offence ready by", unit: "s" },
+  { path: ["interPoint", "defencePullBySeconds"], label: "Defence pull by", unit: "s" },
+  { path: ["interPoint", "defencePullWithinSecondsAfterOffenceReady"], label: "Defence pull within", unit: "s" },
+  { path: ["interPoint", "prePullTimeoutAddsSeconds"], label: "Pre-pull timeout adds", unit: "s" },
+  { path: ["interPoint", "mixedRatioAnnouncementDeadlineSeconds"], label: "Mixed ratio announce", unit: "s", mixedOnly: true },
+  { path: ["interPoint", "pullAllowedLaterIfOffenceReadyLate"], label: "Pull allowed late" },
+  { path: ["interPoint", "areTimeoutsStackedBeforePull"], label: "Pre-pull timeouts stack" },
+  { path: ["inPointTimeout", "offenceSetSeconds"], label: "In-point offence set", unit: "s" },
+  { path: ["inPointTimeout", "defenceCheckMaxSeconds"], label: "Defence check max", unit: "s" },
+  { path: ["inPointTimeout", "defenceCheckWithinSecondsAfterOffenceSet"], label: "Defence check within", unit: "s" },
+  { path: ["discussions", "captainInterventionSeconds"], label: "Captain intervention", unit: "s" },
+  { path: ["discussions", "autoContestSeconds"], label: "Auto contest", unit: "s" },
+  { path: ["discussions", "restartPlayMaxSeconds"], label: "Restart play max", unit: "s" },
+  { path: ["discInPlay", "pivotCentralZoneMaxSeconds"], label: "Pivot central zone", unit: "s" },
+  { path: ["discInPlay", "pivotEndZoneMaxSeconds"], label: "Pivot end zone", unit: "s" },
+  { path: ["discInPlay", "postPullDiscToRestRetrievalMaxSeconds"], label: "Post-pull disc retrieval", unit: "s" },
+  { path: ["discInPlay", "oobTurnoverDiscToRestRetrievalMaxSeconds"], label: "Out-of-bounds disc retrieval", unit: "s" },
+  { path: ["mixedRatio", "isEnabled"], label: "Mixed ratio enabled", mixedOnly: true },
+  { path: ["mixedRatio", "ratioRule"], label: "Ratio rule", mixedOnly: true },
+  { path: ["mixedRatio", "ratioRuleA", "chooser"], label: "Rule A chooser", mixedOnly: true },
+  { path: ["mixedRatio", "ratioRuleA", "pattern"], label: "Rule A pattern", mixedOnly: true },
+  { path: ["mixedRatio", "ratioRuleA", "halftimeAffectsPattern"], label: "Rule A halftime affects pattern", mixedOnly: true },
+  { path: ["mixedRatio", "prescribedPullRule", "isEnabled"], label: "Prescribed pull rule", mixedOnly: true },
+  { path: ["mixedRatio", "prescribedPullRule", "fourFemaleMeansFemalePull"], label: "4F means female pull", mixedOnly: true },
+  { path: ["mixedRatio", "prescribedPullRule", "fourMaleMeansMalePull"], label: "4M means male pull", mixedOnly: true },
+];
+
+const readRulePath = (source, path) =>
+  path.reduce((node, key) => (node && typeof node === "object" ? node[key] : undefined), source);
+
+const formatRuleValue = (value, unit) => {
+  if (value === null || value === undefined || value === "") return "Not set";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") return unit ? `${value} ${unit}` : String(value);
+  return RULE_ENUM_LABELS[value] || String(value);
+};
+
+// Rules that differ from the WFDF championship defaults, as display rows.
+const listRuleChanges = (rules) => {
+  const isMixed = rules?.division === "mixed";
+  return RULE_SUMMARY_FIELDS.filter((field) => isMixed || !field.mixedOnly)
+    .map((field) => {
+      const value = readRulePath(rules, field.path);
+      const standard = readRulePath(DEFAULT_RULES, field.path);
+      const same =
+        value === standard ||
+        ((value === null || value === undefined || value === "") &&
+          (standard === null || standard === undefined || standard === ""));
+      return same
+        ? null
+        : {
+            key: field.path.join("."),
+            label: field.label,
+            value: formatRuleValue(value, field.unit),
+          };
+    })
+    .filter(Boolean);
+};
+
+const formatOutlineDate = (value) => {
+  const text = String(value || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return "";
+  const date = new Date(`${text}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? text
+    : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+};
+
+// One outline line: a done/missing mark, a label and its value.
+function OutlineItem({ done, label, value }) {
+  return (
+    <li className={mergeClassNames("wizard-outline-item", done ? "is-done" : "is-missing")}>
+      <span className="wizard-outline-item__mark" aria-hidden="true">
+        {done ? "✓" : "–"}
+      </span>
+      <span className="wizard-outline-item__label">{label}</span>
+      <span className="wizard-outline-item__value">{value}</span>
+      <span className="sr-only">{done ? "(done)" : "(not set)"}</span>
+    </li>
+  );
+}
+
 const EyeIcon = () => (
   <svg
     viewBox="0 0 24 24"
@@ -854,11 +1032,7 @@ export default function EventSetupWizardPage() {
   const [venueMode, setVenueMode] = useState(() =>
     persistedDraft.venueMode === "existing" ? "existing" : "create",
   );
-  const [selectedExistingVenueId, setSelectedExistingVenueId] = useState(() =>
-    typeof persistedDraft.selectedExistingVenueId === "string"
-      ? persistedDraft.selectedExistingVenueId
-      : "",
-  );
+  const [venueSearch, setVenueSearch] = useState("");
   const [availableVenues, setAvailableVenues] = useState([]);
   const [availableVenuesLoading, setAvailableVenuesLoading] = useState(false);
   const [availableVenuesError, setAvailableVenuesError] = useState(null);
@@ -1026,7 +1200,7 @@ export default function EventSetupWizardPage() {
     setEventVenues([]);
     setVenueForm(INITIAL_VENUE_FORM);
     setVenueMode("create");
-    setSelectedExistingVenueId("");
+    setVenueSearch("");
     setDivisionForm({ id: null, name: "", level: "" });
     setDivisionTeamForm({ divisionId: "", name: "" });
     setPoolForm({ id: null, divisionId: "", name: "" });
@@ -1081,18 +1255,30 @@ export default function EventSetupWizardPage() {
     return map;
   }, [availableVenues]);
 
-  const availableVenueOptions = useMemo(() => {
-    const options = availableVenues
-      .filter((venue) => venue?.id)
-      .map((venue) => ({
-        id: venue.id,
-        label: formatVenueOptionLabel(venue),
-        venue,
-      }));
-    return options.sort((left, right) =>
-      compareVenueSort(left.venue, right.venue),
+  // Saved venues not yet linked to this event, narrowed by the search box.
+  const unassignedVenues = useMemo(() => {
+    const assigned = new Set(
+      eventVenues.map((venue) => venue.venueId).filter(Boolean),
     );
-  }, [availableVenues]);
+    return availableVenues
+      .filter((venue) => venue?.id && !assigned.has(venue.id))
+      .sort(compareVenueSort);
+  }, [availableVenues, eventVenues]);
+
+  const venueSearchResults = useMemo(
+    () => unassignedVenues.filter((venue) => venueMatchesSearch(venue, venueSearch)),
+    [unassignedVenues, venueSearch],
+  );
+
+  // Editing is for current events: ones that ended more than three months ago
+  // are left out, except the one already open.
+  const editableEvents = useMemo(
+    () =>
+      existingEvents.filter(
+        (existing) => existing.id === selectedEventId || !isLongFinishedEvent(existing),
+      ),
+    [existingEvents, selectedEventId],
+  );
 
   const loadExistingEvents = useCallback(async () => {
     setExistingEventsLoading(true);
@@ -1146,7 +1332,6 @@ export default function EventSetupWizardPage() {
         eventVenues,
         venueForm,
         venueMode,
-        selectedExistingVenueId,
         divisionForm,
         divisionTeamForm,
         createTeamForm,
@@ -1181,7 +1366,6 @@ export default function EventSetupWizardPage() {
     poolForm,
     rules,
     selectedEventId,
-    selectedExistingVenueId,
     step,
     teamForm,
     venueForm,
@@ -1530,16 +1714,8 @@ export default function EventSetupWizardPage() {
     }));
   };
 
-  const handleAssignExistingVenue = (event) => {
-    event.preventDefault();
-    if (!selectedExistingVenueId) {
-      setFormNotice({
-        type: "error",
-        message: "Select an existing venue to assign.",
-      });
-      return;
-    }
-    const selection = availableVenueLookup.get(selectedExistingVenueId);
+  const handleAssignExistingVenue = (venueId) => {
+    const selection = availableVenueLookup.get(venueId);
     if (!selection) {
       setFormNotice({
         type: "error",
@@ -1577,7 +1753,6 @@ export default function EventSetupWizardPage() {
             : String(selection.longitude),
       },
     ]);
-    setSelectedExistingVenueId("");
   };
 
   const handleVenueSubmit = (event) => {
@@ -2518,7 +2693,7 @@ export default function EventSetupWizardPage() {
 
   useEffect(() => {
     if (venueMode === "create") {
-      setSelectedExistingVenueId("");
+      setVenueSearch("");
     } else if (venueMode === "existing") {
       setVenueForm(INITIAL_VENUE_FORM);
     }
@@ -2644,29 +2819,23 @@ export default function EventSetupWizardPage() {
     return { validTeams, validMatches };
   }, [divisions]);
 
+  // Only a name is required. Divisions, pools and teams are optional so an
+  // event can be created as a placeholder while its format is still unknown;
+  // the public event page shows such an event as "in planning" until it has
+  // teams or matches (EventWorkspaceTemplate).
   const isSubmissionReady = useMemo(() => {
     const hasEventBasics = Boolean(event.name && event.name.trim());
-    const hasDivisions = divisions.length > 0;
-    const hasPools = divisions.some(
-      (division) => (division.pools || []).length > 0,
-    );
-    const hasValidTeams = derivedSubmissionCounts.validTeams > 0;
     const hasSelectedEvent =
       eventMode === "edit" ? Boolean(selectedEventId) : true;
-    return (
-      hasEventBasics && hasDivisions && hasPools && hasValidTeams && hasSelectedEvent
-    );
-  }, [event.name, divisions, derivedSubmissionCounts, eventMode, selectedEventId]);
+    return hasEventBasics && hasSelectedEvent;
+  }, [event.name, eventMode, selectedEventId]);
+
+  const isPlaceholderEvent = derivedSubmissionCounts.validTeams === 0;
 
   const confirmationChecklist = useMemo(() => {
     const hasEventBasics = Boolean(event.name && event.name.trim());
     const hasSelectedEvent =
       eventMode === "edit" ? Boolean(selectedEventId) : true;
-    const hasDivisions = divisions.length > 0;
-    const hasPools = divisions.some(
-      (division) => (division.pools || []).length > 0,
-    );
-    const hasValidTeams = derivedSubmissionCounts.validTeams > 0;
 
     return [
       {
@@ -2689,41 +2858,8 @@ export default function EventSetupWizardPage() {
             },
           ]
         : []),
-      {
-        key: "divisions",
-        label: "At least one division added",
-        detail: hasDivisions
-          ? `${divisions.length} division${divisions.length === 1 ? "" : "s"} added.`
-          : "Add a division in the Divisions step.",
-        isComplete: hasDivisions,
-      },
-      {
-        key: "pools",
-        label: "At least one pool added",
-        detail: hasPools
-          ? `${summary.poolCount} pool${summary.poolCount === 1 ? "" : "s"} added.`
-          : "Add a pool in the Pools step.",
-        isComplete: hasPools,
-      },
-      {
-        key: "teams",
-        label: "At least one valid team assigned to a pool",
-        detail: hasValidTeams
-          ? `${derivedSubmissionCounts.validTeams} valid pool team assignment${
-              derivedSubmissionCounts.validTeams === 1 ? "" : "s"
-            }.`
-          : "Assign a team from the teams directory in Teams & matches.",
-        isComplete: hasValidTeams,
-      },
     ];
-  }, [
-    event.name,
-    eventMode,
-    selectedEventId,
-    divisions,
-    summary.poolCount,
-    derivedSubmissionCounts.validTeams,
-  ]);
+  }, [event.name, eventMode, selectedEventId]);
 
   // Secondary line under the stepper mode chip: which event edit/duplicate is
   // working from, or a prompt when none has been picked yet.
@@ -2822,7 +2958,7 @@ export default function EventSetupWizardPage() {
                 disabled={existingEventsLoading}
               >
                 <option value="">Select an event</option>
-                {existingEvents.map((existing) => (
+                {editableEvents.map((existing) => (
                   <option key={existing.id} value={existing.id}>
                     {existing.name}{" "}
                     {existing.start_date
@@ -2985,26 +3121,24 @@ export default function EventSetupWizardPage() {
           })}
         </div>
         {venueMode === "existing" ? (
-          <form className="wizard-stack-md" onSubmit={handleAssignExistingVenue}>
+          <div className="wizard-stack-md">
             <label className="sc-fieldset">
-              <span className="sc-field-label">
-                Saved venue
-              </span>
-              <select
+              <span className="sc-field-label">Search saved venues</span>
+              <input
+                type="search"
                 className="sc-input"
-                value={selectedExistingVenueId}
-                onChange={(event) =>
-                  setSelectedExistingVenueId(event.target.value)
-                }
+                value={venueSearch}
+                onChange={(event) => setVenueSearch(event.target.value)}
+                placeholder="Name, city or location"
                 disabled={availableVenuesLoading || eventFieldsDisabled}
-              >
-                <option value="">Select a venue</option>
-                {availableVenueOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              />
+              {!availableVenuesLoading && unassignedVenues.length > 0 && (
+                <span className="wizard-text-muted-xs">
+                  {venueSearch.trim()
+                    ? `${venueSearchResults.length} of ${unassignedVenues.length} venues`
+                    : `${unassignedVenues.length} venues`}
+                </span>
+              )}
             </label>
             {availableVenuesLoading && (
               <p className="wizard-text-muted-xs">Loading venues...</p>
@@ -3014,20 +3148,41 @@ export default function EventSetupWizardPage() {
                 {availableVenuesError}
               </div>
             )}
-            <div className="wizard-flex wizard-flex-wrap wizard-gap-sm">
-              <button
-                type="submit"
-                className="sc-button"
-                disabled={
-                  eventFieldsDisabled ||
-                  !selectedExistingVenueId ||
-                  availableVenuesLoading
-                }
-              >
-                Assign venue
-              </button>
-            </div>
-          </form>
+            {!availableVenuesLoading &&
+              (venueSearchResults.length ? (
+                <ul className="wizard-venue-list wizard-venue-list--scroll">
+                  {venueSearchResults.map((venue) => (
+                    <li key={venue.id} className="wizard-venue-compact">
+                      <span className="wizard-venue-compact__text" title={venue.notes || undefined}>
+                        <span className="wizard-text-strong">
+                          {(venue.name || "Unnamed venue").trim() || "Unnamed venue"}
+                        </span>
+                        <span className="wizard-text-muted-xs">
+                          {formatVenuePlace(venue)}
+                        </span>
+                      </span>
+                      <span className="wizard-venue-compact__actions">
+                        <VenueMapsLink venue={venue} />
+                        <button
+                          type="button"
+                          className="sc-button"
+                          onClick={() => handleAssignExistingVenue(venue.id)}
+                          disabled={eventFieldsDisabled}
+                        >
+                          Assign
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="wizard-text-muted">
+                  {unassignedVenues.length
+                    ? "No saved venue matches that search."
+                    : "Every saved venue is already assigned to this event."}
+                </p>
+              ))}
+          </div>
         ) : (
           <form className="wizard-grid wizard-gap-md wizard-grid-cols-2-md" onSubmit={handleVenueSubmit}>
             <TextField
@@ -3188,10 +3343,18 @@ export default function EventSetupWizardPage() {
               Add at least one venue to capture playing locations.
             </p>
           ) : (
-            <div className="wizard-venue-list">
+            <ul className="wizard-venue-list">
               {eventVenues.map((venue) => (
-                <div key={venue.id} className="wizard-venue-row">
-                  <div className="wizard-venue-row__actions">
+                <li key={venue.id} className="wizard-venue-compact">
+                  <span className="wizard-venue-compact__text" title={venue.notes || undefined}>
+                    <span className="wizard-text-strong">
+                      {(venue.name || "Unnamed venue").trim() || "Unnamed venue"}
+                    </span>
+                    <span className="wizard-text-muted-xs">{formatVenuePlace(venue)}</span>
+                    {venue.venueId && <span className="wizard-tag">Existing</span>}
+                  </span>
+                  <span className="wizard-venue-compact__actions">
+                    <VenueMapsLink venue={venue} />
                     <EditIconButton
                       label="Edit venue"
                       onClick={() => handleVenueEdit(venue.id)}
@@ -3202,24 +3365,10 @@ export default function EventSetupWizardPage() {
                       onClick={() => handleVenueRemove(venue.id)}
                       disabled={eventFieldsDisabled}
                     />
-                  </div>
-                  <p className="wizard-text-strong">
-                    {formatVenueOptionLabel(venue)}
-                    {venue.venueId && (
-                      <span className="wizard-tag wizard-ml-sm">Existing</span>
-                    )}
-                  </p>
-                  {(venue.latitude || venue.longitude) && (
-                    <p className="wizard-text-muted-xs">
-                      {venue.latitude || "?"}, {venue.longitude || "?"}
-                    </p>
-                  )}
-                  {venue.notes && (
-                    <p className="wizard-text-muted-xs wizard-clamp-3">{venue.notes}</p>
-                  )}
-                </div>
+                  </span>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       </Panel>
@@ -5598,6 +5747,13 @@ export default function EventSetupWizardPage() {
               Complete the outstanding checklist items before submitting.
             </div>
           )}
+          {isSubmissionReady && isPlaceholderEvent && (
+            <p className="wizard-text">
+              No teams are assigned yet. The event will be saved as a
+              placeholder, and its public page will say it is in planning
+              until teams or matches are added.
+            </p>
+          )}
           {isSubmissionReady && (
             <p className="wizard-text">
               Once confirmed, the event, its venues, divisions, pools, pool
@@ -5626,6 +5782,139 @@ export default function EventSetupWizardPage() {
             </div>
           )}
         </Panel>
+      </div>
+    );
+  };
+
+  const ruleChanges = useMemo(() => listRuleChanges(rules), [rules]);
+
+  // The right-hand rail: what is in place so far, from the first visit on.
+  const renderOutline = () => {
+    const startLabel = formatOutlineDate(event.start_date);
+    const endLabel = formatOutlineDate(event.end_date);
+    const datesLabel =
+      startLabel && endLabel && startLabel !== endLabel
+        ? `${startLabel} – ${endLabel}`
+        : startLabel || endLabel || "Not set";
+    const venuesWithoutMap = eventVenues.filter((venue) => !buildVenueMapsUrl(venue)).length;
+    const isMixed = rules.division === "mixed";
+    const formatLabel = RULE_FORMAT_LABELS[rules.format] || rules.format || "Not set";
+    const categoryLabel = [
+      RULE_DIVISION_LABELS[rules.division] || rules.division || "Not set",
+      isMixed && rules.mixedRatio?.isEnabled && rules.mixedRatio?.ratioRule
+        ? `ratio rule ${rules.mixedRatio.ratioRule}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const bracketCount = (brackets || []).filter((bracket) => (bracket?.name || "").trim()).length;
+
+    return (
+      <div className="wizard-stack-md">
+        <section className="wizard-stack-xs">
+          <p className="wizard-outline-heading">Event details</p>
+          <ul className="wizard-outline-list">
+            <OutlineItem done={Boolean(event.name?.trim())} label="Name" value={event.name?.trim() || "Not set"} />
+            <OutlineItem done={Boolean(event.type)} label="Type" value={EVENT_TYPE_LABELS[event.type] || event.type || "Not set"} />
+            <OutlineItem done={Boolean(startLabel && endLabel)} label="Dates" value={datesLabel} />
+            <OutlineItem done={Boolean(event.location?.trim())} label="Location" value={event.location?.trim() || "Not set"} />
+          </ul>
+        </section>
+
+        <section className="wizard-stack-xs">
+          <p className="wizard-outline-heading">Venues</p>
+          <ul className="wizard-outline-list">
+            <OutlineItem
+              done={eventVenues.length > 0}
+              label="Assigned"
+              value={eventVenues.length ? String(eventVenues.length) : "None"}
+            />
+            {venuesWithoutMap > 0 && (
+              <OutlineItem done={false} label="Without map location" value={String(venuesWithoutMap)} />
+            )}
+          </ul>
+        </section>
+
+        <section className="wizard-stack-xs">
+          <p className="wizard-outline-heading">Game configuration</p>
+          <ul className="wizard-outline-list">
+            <OutlineItem done label="Format" value={formatLabel} />
+            <OutlineItem done label="Category" value={categoryLabel} />
+          </ul>
+          {ruleChanges.length === 0 ? (
+            <p className="wizard-text-muted-xs">
+              {rules.format === "wfdfChampionship"
+                ? "Standard WFDF championship rules."
+                : "No rules changed from the WFDF championship yet."}
+            </p>
+          ) : (
+            <>
+              <p className="wizard-text-muted-xs">
+                {ruleChanges.length} {ruleChanges.length === 1 ? "rule differs" : "rules differ"} from the WFDF championship:
+              </p>
+              <ul className="wizard-outline-list">
+                {ruleChanges.map((change) => (
+                  <li key={change.key} className="wizard-outline-change">
+                    <span className="wizard-outline-item__label">{change.label}</span>
+                    <span className="wizard-outline-item__value">{change.value}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+
+        <section className="wizard-stack-xs">
+          <p className="wizard-outline-heading">Structure</p>
+          <ul className="wizard-outline-list">
+            <OutlineItem
+              done={divisions.length > 0}
+              label="Divisions"
+              value={divisions.length ? String(divisions.length) : "None"}
+            />
+            <OutlineItem
+              done={summary.poolCount > 0}
+              label="Pools"
+              value={summary.poolCount ? String(summary.poolCount) : "None"}
+            />
+            <OutlineItem
+              done={derivedSubmissionCounts.validTeams > 0}
+              label="Teams in pools"
+              value={derivedSubmissionCounts.validTeams ? String(derivedSubmissionCounts.validTeams) : "None"}
+            />
+            <OutlineItem
+              done={derivedSubmissionCounts.validMatches > 0}
+              label="Matches"
+              value={derivedSubmissionCounts.validMatches ? String(derivedSubmissionCounts.validMatches) : "None"}
+            />
+            <OutlineItem
+              done={bracketCount > 0}
+              label="Playoff brackets"
+              value={bracketCount ? String(bracketCount) : "None"}
+            />
+          </ul>
+          {divisions.length > 0 && (
+            <div className="wizard-stack-sm wizard-outline-divisions">
+              {divisions.map((division) => (
+                <div key={division.id} className="wizard-stack-xs">
+                  <p className="wizard-text-strong">{division.name}</p>
+                  {(division.pools || []).length === 0 ? (
+                    <p className="wizard-text-muted-xs">No pools yet</p>
+                  ) : (
+                    (division.pools || []).map((pool) => (
+                      <div key={pool.id} className="wizard-flex wizard-justify-between">
+                        <span className="wizard-text-muted-xs">{pool.name}</span>
+                        <span className="wizard-text-muted-xs">
+                          Teams {pool.teams?.length || 0} / Matches {pool.matches?.length || 0}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     );
   };
@@ -5880,42 +6169,7 @@ export default function EventSetupWizardPage() {
                 {showOutlineRail ? <EyeIcon /> : <EyeOffIcon />}
               </button>
             </div>
-            {showOutlineRail && (
-              divisions.length === 0 ? (
-                <p className="wizard-text-muted-xs">
-                  Add divisions to build the outline.
-                </p>
-              ) : (
-                <div className="wizard-stack-md">
-                  {divisions.map((division) => (
-                    <div key={division.id} className="wizard-stack-sm">
-                      <div className="wizard-flex wizard-items-center wizard-justify-between">
-                        <p className="wizard-text-strong">{division.name}</p>
-                        <Chip>{division.pools?.length || 0} pools</Chip>
-                      </div>
-                      {(division.pools || []).length > 0 && (
-                        <div className="wizard-blueprint-pools">
-                          {(division.pools || []).map((pool) => (
-                            <div
-                              key={pool.id}
-                              className="wizard-flex wizard-justify-between"
-                            >
-                              <span className="wizard-text-strong">
-                                {pool.name}
-                              </span>
-                              <span className="wizard-text-muted-xs">
-                                Teams {pool.teams?.length || 0} / Matches{" "}
-                                {pool.matches?.length || 0}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )
-            )}
+            {showOutlineRail && renderOutline()}
           </Panel>
         </aside>
       </SectionShell>

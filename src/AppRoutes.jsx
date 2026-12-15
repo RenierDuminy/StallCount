@@ -43,6 +43,7 @@ const CaptainPage = lazy(() => import("./pages/CaptainPage"));
 const SysAdminPage = lazy(() => import("./pages/SysAdminPage"));
 const PlayerMergePage = lazy(() => import("./pages/PlayerMergePage"));
 const UserPage = lazy(() => import("./pages/UserPage"));
+const ApiPage = lazy(() => import("./pages/ApiPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const CustomScriptsPage = lazy(() => import("./pages/CustomScriptsPage"));
@@ -175,6 +176,14 @@ export default function AppRoutes() {
             }
           />
           <Route path="/user" element={<Guarded name="User profile"><UserPage /></Guarded>} />
+          <Route
+            path="/user/api"
+            element={
+              <ProtectedRoute>
+                <Guarded name="API"><ApiPage /></Guarded>
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/admin"
             element={

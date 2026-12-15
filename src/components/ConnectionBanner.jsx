@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import useInstallPrompt from "../hooks/useInstallPrompt";
+import { dismissInstallPrompts, isInstallPromptDismissed } from "../utils/installPromptDismissal";
 import { isStandaloneApp } from "../utils/installEnvironment";
 
 // Samsung Internet signs its own WebAPKs, and Google Play Protect blocks them
@@ -15,26 +16,12 @@ const isSamsungInternet =
 // that entries are queued. Everywhere else it speaks to a spectator.
 const SCORING_PATH_PREFIXES = ["/scorekeeper", "/admin/scrimmage"];
 
-// "Not now" on the install banner is remembered on this device. Wrapped in
-// try/catch: storage can be blocked (private mode), and then the banner simply
-// shows again next visit.
-const INSTALL_DISMISSED_KEY = "stallcount:install-banner-dismissed";
+// "Not now" is remembered on this device and shared with the event pages'
+// install card (installPromptDismissal.js).
 
-function readInstallDismissed() {
-  try {
-    return window.localStorage.getItem(INSTALL_DISMISSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeInstallDismissed() {
-  try {
-    window.localStorage.setItem(INSTALL_DISMISSED_KEY, "1");
-  } catch {
-    // Not remembered; it is hidden for this visit anyway.
-  }
-}
+// An event's main page has its own install card, so the bar stays off there
+// rather than offering the install twice.
+const EVENT_PAGE_PATTERN = /^\/events\/[^/]+\/?$/;
 
 // Android intent that reopens the current page in Chrome. If Chrome is not
 // installed, Android offers it from the Play Store instead.
@@ -50,7 +37,7 @@ export default function ConnectionBanner() {
   );
   const { canInstall, promptInstall } = useInstallPrompt();
   const { pathname } = useLocation();
-  const [installDismissed, setInstallDismissed] = useState(readInstallDismissed);
+  const [installDismissed, setInstallDismissed] = useState(isInstallPromptDismissed);
   const [runningAsApp] = useState(isStandaloneApp);
 
   useEffect(() => {
@@ -80,10 +67,10 @@ export default function ConnectionBanner() {
     );
   }
 
-  if (!canInstall || installDismissed || runningAsApp) return null;
+  if (!canInstall || installDismissed || runningAsApp || EVENT_PAGE_PATTERN.test(pathname)) return null;
 
   const dismiss = () => {
-    writeInstallDismissed();
+    dismissInstallPrompts();
     setInstallDismissed(true);
   };
   const dismissButton = (

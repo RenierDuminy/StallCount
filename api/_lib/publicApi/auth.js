@@ -2,7 +2,7 @@
 //
 // A key looks like `sc_live_<40 hex characters>`. Only its SHA-256 hash is
 // stored (public.api_clients.key_hash); the key is shown once, when an admin
-// creates it on /admin/system. Callers send it in the X-Api-Key header, never
+// creates it (admins on /admin/system, users on /user/api). Callers send it in the X-Api-Key header, never
 // in Authorization: Vercel's edge never caches a request that carries an
 // Authorization header, which would send every call to the database.
 //
@@ -25,7 +25,7 @@ export function readApiKey(req) {
     throw new ApiError(
       401,
       "missing_api_key",
-      "Send your API key in the X-Api-Key header. To get a key, contact StallCount.",
+      "Send your API key in the X-Api-Key header. Signed-in StallCount users create keys on their profile page: https://stallcount.vercel.app/user/api",
     );
   }
   if (!API_KEY_PATTERN.test(key)) {
@@ -59,7 +59,7 @@ export async function authoriseRequest(supabase, req) {
     throw new ApiError(401, "invalid_api_key", "The API key is not valid.");
   }
   if (outcome === "revoked") {
-    throw new ApiError(401, "revoked_api_key", "This API key has been cancelled. Contact StallCount.");
+    throw new ApiError(401, "revoked_api_key", "This API key has been cancelled. Create a new one at https://stallcount.vercel.app/user/api");
   }
 
   const minuteLimit = Number(row.out_per_minute_limit) || 0;

@@ -3,34 +3,19 @@ import useInstallPrompt from "../hooks/useInstallPrompt";
 import { Card } from "./ui/primitives";
 import InstallSteps from "./InstallSteps";
 import { getInstallPlatform } from "../utils/installEnvironment";
+import { dismissInstallPrompts, isInstallPromptDismissed } from "../utils/installPromptDismissal";
 
 // "Get the app" card for event pages, where new visitors arrive from a shared
 // link. Explains the install for the visitor's own device right here (or
 // offers the browser's one-tap install), and disappears once they are running
 // the installed app. The steps are shared with the header's Install guide.
 
-const DISMISS_KEY = "stallcount:get-app-card-dismissed";
-
-function readDismissed() {
-  try {
-    return window.localStorage.getItem(DISMISS_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeDismissed() {
-  try {
-    window.localStorage.setItem(DISMISS_KEY, "1");
-  } catch {
-    // Storage blocked: the card simply returns on the next visit.
-  }
-}
+// Shares its dismissal with the top install bar (installPromptDismissal.js).
 
 export default function GetTheAppCard() {
   const { canInstall, promptInstall } = useInstallPrompt();
   const platform = useMemo(() => getInstallPlatform(), []);
-  const [dismissed, setDismissed] = useState(readDismissed);
+  const [dismissed, setDismissed] = useState(isInstallPromptDismissed);
   const [installed, setInstalled] = useState(false);
 
   if (platform === "installed" || dismissed || installed) return null;
@@ -38,7 +23,7 @@ export default function GetTheAppCard() {
   if (platform === "desktop" && !canInstall) return null;
 
   const dismiss = () => {
-    writeDismissed();
+    dismissInstallPrompts();
     setDismissed(true);
   };
 

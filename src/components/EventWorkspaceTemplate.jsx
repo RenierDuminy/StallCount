@@ -471,6 +471,13 @@ export default function EventWorkspaceTemplate({
     }));
   }, [sortedVenues]);
 
+  // Before an event has matches (and while it is not over) its empty
+  // sections say "In planning" rather than "TBC", section by section, so a
+  // placeholder event keeps the normal page. Decided once the data has
+  // loaded, so a loading page never flashes it.
+  const isPlanning = Boolean(pageQuery.data && !isEventPast && matches.length === 0);
+  const emptyLabel = isPlanning ? "In planning" : "TBC";
+
   const fieldsOpen = venueFieldsOpen;
   // Location headings only help when there is more than one location to tell
   // apart, or the single one has a real name.
@@ -507,12 +514,19 @@ export default function EventWorkspaceTemplate({
     return { divisionById, poolById, teamById, nodeById };
   }, [brackets, eventData]);
 
-  // Skip any bracket with no games yet so an empty scaffold doesn't take up a
-  // heading.
+  // Only brackets with at least one game linked to a match are shown. An
+  // unlinked bracket (a wizard sketch, or a template not yet wired up) can
+  // never resolve, so showing it would announce a format that is not real.
   const playoffBrackets = useMemo(
-    () => (brackets || []).filter((bracket) => (bracket?.nodes || []).length > 0),
+    () =>
+      (brackets || []).filter((bracket) =>
+        (bracket?.nodes || []).some((node) => node?.match_id),
+      ),
     [brackets],
   );
+  const hasSketchedPlayoffs =
+    !playoffBrackets.length &&
+    (brackets || []).some((bracket) => (bracket?.nodes || []).length > 0);
 
   // The bracket's cards carry the game's name ("Semifinal 1", "Round 3 game 2")
   // in the corner, exactly as the schedule cards do, so a game reads the same in
@@ -608,7 +622,10 @@ export default function EventWorkspaceTemplate({
             Both can be dismissed. Completed events have nothing left to alert
             about, so the follow notice is skipped. */}
         <GetTheAppCard />
-        {!isEventCompleted ? <EventFollowNotice eventId={eventId} /> : null}
+        {!isEventCompleted ? <EventFollowNotice
+            eventId={eventId}
+            divisionIds={(eventData?.divisions || []).map((division) => division?.id)}
+          /> : null}
 
         {ruleDocuments.length ? (
         <Card className="min-w-0 space-y-3 border border-white/70 p-3 sm:p-4">
@@ -670,7 +687,7 @@ export default function EventWorkspaceTemplate({
               variant="muted"
               className="border border-white/50 p-4 text-center text-sm font-semibold uppercase tracking-wide text-ink-muted"
             >
-              TBC
+              {emptyLabel}
             </Panel>
             )}
           </div>
@@ -690,9 +707,12 @@ export default function EventWorkspaceTemplate({
               Loading standings...
             </Card>
           ) : standingsByPool.length === 0 ? (
-            <Card variant="muted" className="p-3 text-center text-sm text-ink-muted">
-              No pools configured for this event.
-            </Card>
+            <Panel
+              variant="muted"
+              className="border border-white/50 p-4 text-center text-sm font-semibold uppercase tracking-wide text-ink-muted"
+            >
+              {isPlanning ? "In planning" : "No pools configured"}
+            </Panel>
           ) : (
             <div className="grid items-start gap-2" style={TEAM_STANDINGS_GRID_STYLE}>
               {standingsByPool.map((pool) => (
@@ -933,13 +953,25 @@ export default function EventWorkspaceTemplate({
               variant="muted"
               className="border border-white/50 p-4 text-center text-sm font-semibold uppercase tracking-wide text-ink-muted"
             >
-              TBC
+              {emptyLabel}
             </Panel>
           )}
         </section>
 
-        {/* Hidden until a bracket has games (playoffBrackets drops empty
-            scaffolds), so events without playoffs show no section at all. */}
+        {/* Hidden until a bracket game is linked to a match (playoffBrackets
+            drops sketches), so events without real playoffs show no section. */}
+        {!playoffBrackets.length && hasSketchedPlayoffs && !isEventPast ? (
+          <section className="space-y-3">
+            <SectionHeader title="Playoffs" />
+            <Panel
+              variant="muted"
+              className="border border-white/50 p-4 text-center text-sm font-semibold uppercase tracking-wide text-ink-muted"
+            >
+              In planning
+            </Panel>
+          </section>
+        ) : null}
+
         {playoffBrackets.length ? (
         <section className="space-y-3">
           <SectionHeader

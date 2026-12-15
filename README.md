@@ -43,3 +43,17 @@ For automatic playoff resolution in production, also configure on Vercel:
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `CRON_SECRET` (equal to the Supabase Vault secret `playoff_cron_secret`)
+
+## Public API
+
+StallCount has a free, read-only API for events, matches, standings, playoff brackets, rosters, player statistics and spirit scores.
+
+- **OpenAPI description:** https://stallcount.vercel.app/api/v1/openapi.json (no key needed)
+- **Guide and free API keys:** https://stallcount.vercel.app/user/api (sign in with a free StallCount account)
+
+The code lives in `api/public-v1.js` and `api/_lib/publicApi/`.
+
+## Licence
+
+- **Code:** Apache License 2.0 (see `LICENSE`).
+- **Data** served by the app and the API: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0). Use, share and adapt it freely, for any purpose, as long as you clearly credit StallCount wherever you show it, for example: "Data from StallCount (https://stallcount.vercel.app), licensed under CC BY 4.0."

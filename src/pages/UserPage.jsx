@@ -821,6 +821,19 @@ export default function UserPage() {
             </section>
           </>
         ) : null}
+        {user ? (
+          <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 sm:pt-5">
+            <div className="space-y-1">
+              <h3 className="text-xl font-semibold text-ink">StallCount API</h3>
+              <p className="text-sm text-ink-muted">
+                Use StallCount's results, standings and statistics on your own website or app.
+              </p>
+            </div>
+            <Link to="/user/api" className="sc-button is-ghost">
+              API guide and keys
+            </Link>
+          </section>
+        ) : null}
       </SectionShell>
     </div>
   );

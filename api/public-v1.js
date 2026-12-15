@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { authoriseRequest } from "./_lib/publicApi/auth.js";
-import { API_VERSION, ApiError, sendData, sendError, sendPreflight } from "./_lib/publicApi/http.js";
+import { API_VERSION, ApiError, sendData, sendDocument, sendError, sendPreflight } from "./_lib/publicApi/http.js";
+import { API_GUIDE_URL, DATA_LICENCE, OPENAPI_DOCUMENT, OPENAPI_URL } from "./_lib/publicApi/openapi.js";
 import { ROUTES, matchRoute } from "./_lib/publicApi/resources.js";
 
 // The public read-only API, v1: GET /api/v1/<path>.
@@ -11,7 +12,8 @@ import { ROUTES, matchRoute } from "./_lib/publicApi/resources.js";
 // fixed by serialise.js and vocab.js. See "Public API" in CLAUDE.md.
 //
 // Reads use the anon key, so RLS applies exactly as for a signed-out visitor.
-// Every endpoint except the index needs an API key (X-Api-Key). Set the
+// Every endpoint except the index and /api/v1/openapi.json (openapi.js) needs
+// an API key (X-Api-Key). Set the
 // environment variable PUBLIC_API=off to switch the whole API off (503).
 
 const env = globalThis.process?.env || {};
@@ -42,6 +44,9 @@ const INDEX = {
   name: "StallCount API",
   version: API_VERSION,
   authentication: "Send your API key in the X-Api-Key header.",
+  documentation: API_GUIDE_URL,
+  openapi: OPENAPI_URL,
+  licence: { id: DATA_LICENCE.id, url: DATA_LICENCE.url, attribution: DATA_LICENCE.attribution },
   endpoints: ROUTES.map(([pattern]) =>
     `/api/v1/${pattern
       .map((part, index) => (part === "*" ? (pattern[index - 1] === "events" ? "{event}" : "{id}") : part))
@@ -65,6 +70,13 @@ export function createPublicApiHandler({ getDb = getClient, authorise = authoris
         sendError(res, 405, "method_not_allowed", "The API is read-only: use GET.", { Allow: "GET, HEAD, OPTIONS" });
         return;
       }
+      const segments = readSegments(req);
+      // The OpenAPI description needs no key, and stays up while the API is
+      // switched off: it is documentation, and costs no database read.
+      if (segments.length === 1 && segments[0] === "openapi.json") {
+        sendDocument(req, res, OPENAPI_DOCUMENT);
+        return;
+      }
       if (String(env.PUBLIC_API || "").toLowerCase() === "off") {
         sendError(res, 503, "unavailable", "The API is switched off for maintenance.", { "Retry-After": "600" });
         return;
@@ -74,7 +86,6 @@ export function createPublicApiHandler({ getDb = getClient, authorise = authoris
         return;
       }
 
-      const segments = readSegments(req);
       if (!segments.length) {
         sendData(req, res, INDEX, { cache: "reference" });
         return;
