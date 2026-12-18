@@ -79,6 +79,18 @@ export function useScoreKeeperActions(controller) {
     }, 3000);
   }
 
+  // A secondary scorekeeper corrects entries but does not add or delete them
+  // (useMatchScoringRole). The controls are locked as well; this is the guard
+  // behind them. True when refused.
+  function refuseIfSecondary(what) {
+    if (controller.scoring?.canAddEntries !== false) return false;
+    const primary = controller.scoring?.primaryName || "another scorekeeper";
+    controller.setConsoleError(
+      `Only the primary scorekeeper (${primary}) can ${what}. Take over scoring to do it yourself.`
+    );
+    return true;
+  }
+
   async function handleInitialiseMatch(event) {
     event.preventDefault();
     if (!controller.selectedMatch) return;
@@ -110,15 +122,29 @@ export function useScoreKeeperActions(controller) {
       // postponed everywhere downstream, and re-wrote a legacy capitalised
       // `Initialized` verbatim, which fails the match_status FK.
       const nextStatus = getInitialisedStatusFor(normalizedStatus);
-      const payload = {
-        start_time: controller.setupForm.startTime
-          ? new Date(controller.setupForm.startTime).toISOString()
-          : new Date().toISOString(),
-        starting_team_id: controller.setupForm.startingTeamId,
-        abba_pattern: isAbbaEnabled ? controller.setupForm.abbaPattern : "none",
-        status: nextStatus,
-        scorekeeper: controller.userId,
-      };
+      // Open the match for scoring first: the first person to open it becomes
+      // its primary scorekeeper. When someone else already is, their set-up
+      // stands and they stay primary, so only the status is sent (the database
+      // would keep their set-up anyway, except for staff, who must not take
+      // the match over by opening it). Null (no scorekeeper rules in the
+      // database, or offline) keeps the old behaviour.
+      const scoringJoin = await controller.scoring?.join?.(controller.selectedMatch.id);
+      const ownedByOther = Boolean(
+        scoringJoin?.supported &&
+          scoringJoin.primaryId &&
+          scoringJoin.primaryId !== controller.userId
+      );
+      const payload = ownedByOther
+        ? { status: nextStatus }
+        : {
+            start_time: controller.setupForm.startTime
+              ? new Date(controller.setupForm.startTime).toISOString()
+              : new Date().toISOString(),
+            starting_team_id: controller.setupForm.startingTeamId,
+            abba_pattern: isAbbaEnabled ? controller.setupForm.abbaPattern : "none",
+            status: nextStatus,
+            scorekeeper: controller.userId,
+          };
 
       const updated = await backend.initialiseMatch(controller.selectedMatch.id, payload);
 
@@ -231,6 +257,7 @@ export function useScoreKeeperActions(controller) {
 
   async function handleStartMatch() {
     if (!controller.consoleReady) return;
+    if (refuseIfSecondary("start the match")) return;
     controller.setConsoleError(null);
     const matchToStart = controller.activeMatch || controller.selectedMatch || null;
     if (matchToStart?.id) {
@@ -239,21 +266,8 @@ export function useScoreKeeperActions(controller) {
       controller.setMatches((prev) =>
         prev.map((match) => (match.id === optimisticMatch.id ? { ...match, status: "live" } : match))
       );
-      try {
-        const updated = await backend.updateMatchStatus(matchToStart.id, "live");
-        if (updated) {
-          controller.setActiveMatch(updated);
-          controller.setMatches((prev) =>
-            prev.map((match) => (match.id === updated.id ? updated : match))
-          );
-        }
-      } catch (err) {
-        controller.setConsoleError(
-          err instanceof Error
-            ? `${err.message} Scorekeeping started locally, but the live status did not sync.`
-            : "Scorekeeping started locally, but the live status did not sync."
-        );
-      }
+      // No status write: the database sets `live` when the `match_start` row
+      // below lands (recompute_match_from_log), queued like any entry offline.
     }
     if (!controller.timerRunning) {
       handleToggleTimer();
@@ -311,6 +325,7 @@ export function useScoreKeeperActions(controller) {
 
   async function handleAddScore(team, scorerId = null, assistId = null, options = {}) {
     if (!controller.consoleReady || !controller.activeMatch?.id) return;
+    if (refuseIfSecondary("add a score")) return;
     const { isCalahan = false, timestamp: providedTimestamp = null } = options;
     const eventCode = isCalahan ? MATCH_LOG_EVENT_CODES.CALAHAN : MATCH_LOG_EVENT_CODES.SCORE;
     const eventTypeId = await controller.resolveEventTypeIdLocal(eventCode);
@@ -358,7 +373,7 @@ export function useScoreKeeperActions(controller) {
     };
 
     controller.recordPendingEntry(entry);
-    await syncActiveMatchScore(nextTotals);
+    syncActiveMatchScore(nextTotals);
     const receivingTeam = team === "A" ? "B" : "A";
     if (receivingTeam) {
       void controller.updatePossession(receivingTeam, { logTurnover: false });
@@ -389,8 +404,10 @@ export function useScoreKeeperActions(controller) {
     }
   }
 
-  async function syncActiveMatchScore(nextScore) {
-    const matchId = controller.activeMatch?.id;
+  // The console shows its own count at once; the published score is not
+  // written from here. The database recounts it from match_logs on every log
+  // write (recompute_match_from_log), so the log rows are the only write.
+  function syncActiveMatchScore(nextScore) {
     controller.setActiveMatch((prev) =>
       prev
         ? {
@@ -400,23 +417,6 @@ export function useScoreKeeperActions(controller) {
           }
         : prev
     );
-    if (!matchId) return;
-    try {
-      await backend.updateScore(matchId, nextScore.a, nextScore.b);
-    } catch (err) {
-      console.error("Failed to sync score:", err);
-      if (typeof controller.queueScoreUpdate === "function") {
-        await controller.queueScoreUpdate(matchId, nextScore);
-      }
-      // The score is safely queued, so say so rather than leaving the operator
-      // wondering whether the point registered.
-      controller.setConsoleError(
-        describeError(err, {
-          action: `Sync score ${nextScore.a}-${nextScore.b}`,
-          queued: "kept locally and retrying",
-        })
-      );
-    }
   }
 
   function handleSaveSettings() {
@@ -670,7 +670,7 @@ export function useScoreKeeperActions(controller) {
       }
       const totals = await controller.refreshMatchLogs(controller.matchLogMatchId);
       if (totals) {
-        await syncActiveMatchScore(totals);
+        syncActiveMatchScore(totals);
       }
     } catch (err) {
       controller.setConsoleError(describeError(err, { action: "Update log entry" }));
@@ -679,6 +679,7 @@ export function useScoreKeeperActions(controller) {
 
   async function handleDeleteLog(logRef) {
     if (logRef === null || logRef === undefined) return;
+    if (refuseIfSecondary("delete entries")) return;
     const { log: targetLog, index } = resolveLogRef(logRef);
     if (!targetLog) return;
 
@@ -841,7 +842,7 @@ export function useScoreKeeperActions(controller) {
       // without it and publishing that total is what makes the deletion stick.
       const totals = await controller.refreshMatchLogs(controller.matchLogMatchId);
       if (totals) {
-        await syncActiveMatchScore(totals);
+        syncActiveMatchScore(totals);
       }
       // Possession, timeouts used and the per-half timeout allowance are replayed
       // from the log whenever it changes (modularScoreKeeperData.js), so the
@@ -989,20 +990,28 @@ export function useScoreKeeperActions(controller) {
 
   async function handleEndMatchNavigation() {
     if (!controller.canEndMatch || !controller.activeMatch?.id) return;
+    if (refuseIfSecondary("end the match")) return;
     try {
       await logMatchEndEvent();
       // The terminal status is a property of the format, not a constant.
-      // Competitive writes `finished` and hands off to spirit scores, which
-      // writes `completed` on submit — so the two statuses mean "played out,
-      // spirit outstanding" and "fully done". Casual has no spirit step and
-      // writes `completed` here.
+      // Competitive ends on `finished`, which the database sets itself when the
+      // `match_end` row lands (recompute_match_from_log); spirit scores then
+      // write `completed`. Casual has no spirit step, so it writes `completed`
+      // here: a status the database never overrides.
       const endStatus = controller.format?.endMatchStatus || MATCH_STATUS.FINISHED;
-      const updated = await backend.updateMatchStatus(controller.activeMatch.id, endStatus);
-      if (updated) {
-        controller.setActiveMatch(updated);
-        controller.setMatches((prev) =>
-          prev.map((match) => (match.id === updated.id ? updated : match))
-        );
+      const matchIdToEnd = controller.activeMatch.id;
+      controller.setActiveMatch((prev) => (prev ? { ...prev, status: endStatus } : prev));
+      controller.setMatches((prev) =>
+        prev.map((match) => (match.id === matchIdToEnd ? { ...match, status: endStatus } : match))
+      );
+      if (endStatus !== MATCH_STATUS.FINISHED) {
+        const updated = await backend.updateMatchStatus(matchIdToEnd, endStatus);
+        if (updated) {
+          controller.setActiveMatch(updated);
+          controller.setMatches((prev) =>
+            prev.map((match) => (match.id === updated.id ? updated : match))
+          );
+        }
       }
       // Where the operator goes next is a property of the format. Casual play has
       // no spirit score to submit, so handing it to the spirit form would strand

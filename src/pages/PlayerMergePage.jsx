@@ -313,7 +313,7 @@ export default function PlayerMergePage() {
     <div className="min-h-screen bg-surface text-ink">
       <SectionShell as="header" className="py-8">
         <Card className="space-y-5 p-6 sm:p-8 shadow-xl shadow-[rgba(8,25,21,0.08)]">
-          <SectionHeader
+          <SectionHeader
             title="Player de-duplication"
             description="Find the variants of one person, compare them, then fold them into a single player record. Every reference is repointed before the duplicates are removed."
             action={
@@ -414,7 +414,8 @@ export default function PlayerMergePage() {
                     />
                     <span className="font-semibold">{row.name}</span>
                     <span className="text-xs text-ink-muted">
-                      {row.gender_code || "—"} · #{row.jersey_number ?? "—"} ·{" "}
+                      {row.gender_code || "—"} ·{" "}
+                      {row.jersey_number != null && row.jersey_number !== "" ? `#${row.jersey_number} · ` : ""}
                       {row.has_birthday ? "DOB on file" : "no birthday"}
                     </span>
                     <span className="ml-auto font-mono text-xs text-ink-muted">{row.id}</span>

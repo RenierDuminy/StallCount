@@ -25,6 +25,7 @@ import {
 } from "../overlay/overlayTestMatch";
 import { TestMatchSimulator } from "../overlay/OverlayTestMatchPanel";
 import "../overlay/overlayControl.css";
+import { comparePlayersCaptainFirst } from "../utils/playerList";
 
 const BASE_PATH = import.meta.env.BASE_URL || "/";
 const NORMALIZED_BASE = BASE_PATH.endsWith("/") ? BASE_PATH : `${BASE_PATH}/`;
@@ -784,20 +785,18 @@ export default function OverlayControlPage() {
   const teamBRoster = rosterByTeam[matchDetails?.team_b?.id] || [];
 
   const bannerPlayerOptions = useMemo(() => {
-    const sortRoster = (roster) => {
-      const withNumbers = [];
-      const withoutNumbers = [];
-      roster.filter((p) => p?.name).forEach((player) => {
-        const parsedNumber = Number(player.number);
-        if (Number.isFinite(parsedNumber)) {
-          withNumbers.push({ id: player.id, name: player.name, number: parsedNumber, teamId: player.teamId });
-        } else {
-          withoutNumbers.push({ id: player.id, name: player.name, number: null, teamId: player.teamId });
-        }
-      });
-      // Alphabetical, as on the team rosters card (number shown after the name).
-      return [...withNumbers, ...withoutNumbers].sort((a, b) => a.name.localeCompare(b.name));
-    };
+    const sortRoster = (roster) =>
+      roster
+        .filter((p) => p?.name)
+        .map((player) => ({
+          id: player.id,
+          name: player.name,
+          number: Number.isFinite(Number(player.number)) && player.number !== "" && player.number !== null ? Number(player.number) : null,
+          teamId: player.teamId,
+          isCaptain: Boolean(player.isCaptain),
+          isSpiritCaptain: Boolean(player.isSpiritCaptain),
+        }))
+        .sort(comparePlayersCaptainFirst);
     return {
       teamA: sortRoster(teamARoster),
       teamB: sortRoster(teamBRoster),
@@ -1702,19 +1701,14 @@ export default function OverlayControlPage() {
         });
       });
 
+      // Captain, spirit captain, then the rest alphabetically (src/utils/playerList.js).
       Object.values(rosterByTeam).forEach((players) =>
-        players.sort((a, b) => {
-          const captainRankA = a.isCaptain ? 0 : a.isSpiritCaptain ? 1 : 2;
-          const captainRankB = b.isCaptain ? 0 : b.isSpiritCaptain ? 1 : 2;
-          if (captainRankA !== captainRankB) return captainRankA - captainRankB;
-
-          const numA = Number.isFinite(Number(a.number)) ? Number(a.number) : null;
-          const numB = Number.isFinite(Number(b.number)) ? Number(b.number) : null;
-          if (numA !== null && numB !== null) return String(a.name).localeCompare(b.name);
-          if (numA !== null && numB === null) return -1;
-          if (numA === null && numB !== null) return 1;
-          return String(a.name).localeCompare(b.name);
-        }),
+        players.sort((a, b) =>
+          comparePlayersCaptainFirst(
+            { ...a, jersey_number: a.number },
+            { ...b, jersey_number: b.number },
+          ),
+        ),
       );
       rosterCache.set(cacheKey, { playersById, rosterByTeam });
       setRosterSettledKey(cacheKey);

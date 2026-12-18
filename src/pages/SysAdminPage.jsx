@@ -77,6 +77,17 @@ export default function SysAdminPage() {
               <Link to="/admin/system/player-merge" className="sc-button text-sm">
                 Player de-duplication
               </Link>
+              {/* Dev server only: these pages are not in the production build. */}
+              {import.meta.env.DEV ? (
+                <>
+                  <Link to="/admin/system/notification-preview" className="sc-button text-sm">
+                    Notification preview
+                  </Link>
+                  <Link to="/admin/system/scorekeeper-preview" className="sc-button text-sm">
+                    Scorekeeper preview
+                  </Link>
+                </>
+              ) : null}
             </div>
           </div>
         </SectionShell>

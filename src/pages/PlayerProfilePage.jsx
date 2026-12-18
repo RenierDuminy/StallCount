@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { getPlayerMatchStats } from "../services/teamService";
 import { Card, Panel, SectionShell, Field, Select } from "../components/ui/primitives";
 import { matchPath } from "../utils/links";
+import { formatPlayerLabel } from "../utils/playerList";
 import { EVENT_SECTIONS, getEventSectionPath } from "./eventWorkspaces";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
 import { describePublicError } from "../utils/errorMessages";
@@ -159,9 +160,10 @@ export default function PlayerProfilePage() {
       )) ||
     "/players";
 
-  const displayName = `${profile?.name || identity.name}${
-    (profile?.jersey ?? identity.jersey) != null ? ` (#${profile?.jersey ?? identity.jersey})` : ""
-  }`;
+  const displayName = formatPlayerLabel({
+    name: profile?.name || identity.name,
+    jersey_number: profile?.jersey ?? identity.jersey,
+  });
 
   // Search title: the player's name once their stats have loaded.
   usePageMeta(

@@ -522,7 +522,7 @@ export function ConfigView({
               ) : (
                 <div className="preview-placeholder">
                   <p className="preview-placeholder__title">
-                    {hasMatchId ? "Initializing…" : "Enter a match ID"}
+                    {hasMatchId ? "Initialising…" : "Enter a match ID"}
                   </p>
                 </div>
               )}

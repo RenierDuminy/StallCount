@@ -20,6 +20,7 @@ import {
 import { Panel, SectionHeader, SectionShell, Chip, Field, Input, Select } from "../components/ui/primitives";
 import { MATCH_STATUS } from "../constants/statusCodes";
 import { isIOSDevice, isStandaloneApp } from "../utils/installEnvironment";
+import { formatPlayerLabel as formatSharedPlayerLabel } from "../utils/playerList";
 import {
   TARGET_TYPE_OPTIONS,
   getDefaultTopics,
@@ -88,12 +89,10 @@ function getEventDataValue(data, ...keys) {
 
 function formatPlayerLabel(player) {
   if (!player) return "Unknown player";
-  const name = player.name || player.full_name || player.short_name || "Unknown player";
-  const jerseyNumber = player.jersey_number ?? player.jerseyNumber ?? null;
-  if (typeof jerseyNumber === "number") {
-    return `${name} #${jerseyNumber}`;
-  }
-  return name;
+  return formatSharedPlayerLabel(
+    { ...player, name: player.name || player.full_name || player.short_name },
+    { fallback: "Unknown player" },
+  );
 }
 
 function topicMatchesEventType(topic, eventType) {

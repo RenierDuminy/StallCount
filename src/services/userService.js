@@ -932,3 +932,24 @@ export async function removeEventUserRoleAssignment(assignmentId, userId, roleId
   }
   assertRoleRemoved(data);
 }
+
+/**
+ * One person's name by profile id, for showing an assignment whose link has
+ * lapsed (for example a match's scorekeeper after their event role expired).
+ * Returns the raw `full_name`; show it through `displayProfileName`. Never
+ * throws: a refused or failed read gives null.
+ */
+export async function getProfileNameById(profileId) {
+  if (!profileId) return null;
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, full_name")
+      .eq("id", profileId)
+      .maybeSingle();
+    if (error) return null;
+    return data?.full_name || "";
+  } catch {
+    return null;
+  }
+}

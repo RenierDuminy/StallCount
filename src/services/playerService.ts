@@ -157,6 +157,8 @@ export async function getPlayersByTeam(teamId: string, eventId?: string | null) 
       `
         id,
         event_id,
+        is_captain,
+        is_spirit_captain,
         players:player(id, name, gender_code, jersey_number)
       `
     )
@@ -178,6 +180,8 @@ export async function getPlayersByTeam(teamId: string, eventId?: string | null) 
   const rows = (data ?? []) as Array<{
     id: string;
     event_id: string | null;
+    is_captain: boolean | null;
+    is_spirit_captain: boolean | null;
     players: {
       id: string;
       name: string;
@@ -193,6 +197,9 @@ export async function getPlayersByTeam(teamId: string, eventId?: string | null) 
     // The team page filters the roster by event; without this every rostered
     // player without stats was dropped once an event was selected.
     event_id: row.event_id ?? null,
+    // Roster roles, for lists ordered captain first (comparePlayersCaptainFirst).
+    is_captain: Boolean(row.is_captain),
+    is_spirit_captain: Boolean(row.is_spirit_captain),
   }));
 }
 

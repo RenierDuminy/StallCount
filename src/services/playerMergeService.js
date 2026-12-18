@@ -62,6 +62,14 @@ export const PLAYER_REFERENCE_TABLES = [
     label: "Live event entries",
   },
   {
+    // Unique per (match, player): two merged players who were both MVP of the
+    // same match would clash, which the merge then reports as an error.
+    table: "match_mvps",
+    columns: ["player_id"],
+    kind: "repoint",
+    label: "Match MVPs",
+  },
+  {
     table: "team_roster",
     columns: ["player_id"],
     kind: "roster",

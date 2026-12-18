@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import usePersistentState from "../../hooks/usePersistentState";
 import useAccessScope from "../../hooks/useAccessScope";
@@ -9,7 +9,20 @@ import { createMatch, deleteMatch, updateMatch } from "../../services/matchServi
 import { getBracketNodeForMatch, isNodePinned, pinBracketNodeTeams } from "../../services/playoffStructureService";
 import { saveTournamentDirectorSpiritScores } from "../../services/spiritScoreService";
 import { SPIRIT_DIMENSIONS, SPIRIT_MAX_SCORE } from "../../utils/spirit";
-import { getEventLinkedUsers } from "../../services/userService";
+import MatchMvpEditor from "./MatchMvpEditor";
+import { EditSection, SpiritScoreTable } from "./MatchEditSections";
+import { summariseConfirmation, summariseMedia, summariseMvps, summariseSpirit } from "./matchEditSummaries";
+import {
+  getEventMvpConfig,
+  getMatchMvps,
+  getMvpCandidates,
+  getMvpCategories,
+  mvpSelection,
+  saveOfficialMatchMvps,
+} from "../../services/matchMvpService";
+import { getEventLinkedUsers, getProfileNameById } from "../../services/userService";
+import { matchHasLogRows } from "../../services/matchCorrectionsService";
+import { displayProfileName } from "../../utils/profilePrivacy";
 import { TOURNAMENT_DIRECTOR_ACCESS_PERMISSIONS } from "../../utils/accessControl";
 import {
   TOURNAMENT_DIRECTOR_SELECTED_EVENT_KEY,
@@ -25,7 +38,9 @@ import {
 import { matchPath } from "../../utils/links";
 
 const LIGHT_INPUT_CLASS =
-  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] shadow-sm focus:border-[var(--sc-border-strong)] focus:outline-none";
+  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] focus:border-[var(--sc-border-strong)] focus:outline-none";
+const OVERVIEW_LABEL = "text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/60";
+const EDIT_FIELD_LABEL = "text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70";
 // Straight from match_status(code). These are written to the database, so they
 // must match exactly — "ready"/"pending" were never valid codes. (The
 // "Initialized" row was capitalised in the DB; it has since been renamed to
@@ -106,17 +121,18 @@ const EMPTY_MATCH_CREATE_FORM = {
   mediaLinkJson: "",
 };
 const SCHEDULE_FILTER_FIELDS = [
-  { key: "date", label: "Date", placeholder: "All dates" },
-  { key: "time", label: "Time", placeholder: "All times" },
-  { key: "venue", label: "Venue", placeholder: "All venues" },
-  { key: "division", label: "Division", placeholder: "All divisions" },
-  { key: "status", label: "Status", placeholder: "All statuses" },
-  { key: "teamA", label: "Team A", placeholder: "All Team A" },
-  { key: "scoreA", label: "SA", placeholder: "All SA" },
-  { key: "scoreB", label: "SB", placeholder: "All SB" },
-  { key: "teamB", label: "Team B", placeholder: "All Team B" },
-  { key: "spirit", label: "Spirit", placeholder: "All spirit" },
-  { key: "captain", label: "Captain", placeholder: "All captain" },
+  { key: "date", label: "Date", placeholder: "Dates" },
+  { key: "time", label: "Time", placeholder: "Times" },
+  { key: "venue", label: "Venue", placeholder: "Venues" },
+  { key: "division", label: "Division", placeholder: "Divisions" },
+  { key: "status", label: "Status", placeholder: "Statuses" },
+  // Team, score and spirit are one list for both sides (`sides`): a match
+  // shows when either side's value is ticked, so choosing a team (or a score)
+  // lists every match it appears in, whichever side (filteredMatches).
+  { key: "team", label: "Team", placeholder: "Teams", sides: ["teamA", "teamB"] },
+  { key: "score", label: "Score", placeholder: "Scores", sides: ["scoreA", "scoreB"] },
+  { key: "spirit", label: "Spirit", placeholder: "Spirit", sides: ["spiritA", "spiritB"] },
+  { key: "captain", label: "Captain", placeholder: "Confirmations" },
 ];
 
 // Filters track the values that are *excluded*, so values that appear later (after a
@@ -175,7 +191,7 @@ function createEmptyMatchCreateForm() {
 }
 
 function formatVenueLabel(venue) {
-  const parts = [venue?.city, venue?.location, venue?.name]
+  const parts = [venue?.name, venue?.location, venue?.city]
     .map((part) => (typeof part === "string" ? part.trim() : ""))
     .filter(Boolean);
   return parts.length ? parts.join(", ") : "Unnamed venue";
@@ -221,11 +237,6 @@ function formatDateRange(startDate, endDate) {
   const end = endDate ? formatter.format(new Date(endDate)) : null;
   if (start && end) return start === end ? start : `${start} to ${end}`;
   return start || end || "Dates not set";
-}
-
-function formatRatio(value, total) {
-  if (!total) return "0 / 0";
-  return `${value} / ${total}`;
 }
 
 function getLocalDateTimeParts(timestamp) {
@@ -452,9 +463,30 @@ function normalizeSpiritCategoryScores(scores, teamLabel) {
   }, {});
 }
 
+/**
+ * The scores to save for one team, or null to leave its spirit score alone:
+ * unchanged from what was loaded, or blank (clearing a stored score is not
+ * done here). A changed score must have all five categories filled, as on the
+ * Spirit Scores page.
+ */
+function getChangedSpiritScores(scores, loadedScores, teamLabel) {
+  const isBlank = (value) => value === "" || value === null || value === undefined;
+  const changed = SPIRIT_CATEGORIES.some(
+    (category) => String(scores?.[category.key] ?? "") !== String(loadedScores?.[category.key] ?? ""),
+  );
+  if (!changed || !hasSpiritScoreValues(scores)) {
+    return null;
+  }
+  if (SPIRIT_CATEGORIES.some((category) => isBlank(scores?.[category.key]))) {
+    throw new Error(`Fill in every spirit category for ${teamLabel}, or leave all of them blank.`);
+  }
+  return normalizeSpiritCategoryScores(scores, teamLabel);
+}
+
+/** The team's spirit total, or null when no category is filled. */
 function getSpiritScoreTotal(scores) {
-  if (!scores) {
-    return "";
+  if (!hasSpiritScoreValues(scores)) {
+    return null;
   }
 
   return SPIRIT_CATEGORIES.reduce((total, category) => {
@@ -537,6 +569,9 @@ function getScheduleRowValues(match, divisionLookup, poolLookup) {
     scoreB: String(match?.score_b ?? 0),
     teamB: match?.displayTeamB || "TBD",
     spirit: spiritValue,
+    // Each side's spirit total on its own, for the spirit filter ("-" = none).
+    spiritA: match?.spiritScoreA === null || match?.spiritScoreA === undefined ? "-" : String(match.spiritScoreA),
+    spiritB: match?.spiritScoreB === null || match?.spiritScoreB === undefined ? "-" : String(match.spiritScoreB),
     captain: getConfirmationLabel(match),
   };
 }
@@ -572,6 +607,29 @@ function ScheduleFilterMenu({
   onSelectNone,
 }) {
   const containerRef = useRef(null);
+  const panelRef = useRef(null);
+  // Keeps the open list inside the screen: it hangs from the button's right
+  // edge, which on a phone can push it off the left. Nudged with a transform,
+  // set on the element itself (no re-render), and again on resize.
+  useLayoutEffect(() => {
+    if (!isOpen) return undefined;
+    const fit = () => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const margin = 8;
+      // The panel's place without a nudge: right-aligned to the button.
+      const buttonRight = containerRef.current?.getBoundingClientRect().right ?? 0;
+      const left = buttonRight - panel.offsetWidth;
+      const viewportWidth = document.documentElement.clientWidth;
+      let shift = 0;
+      if (left < margin) shift = margin - left;
+      else if (buttonRight > viewportWidth - margin) shift = viewportWidth - margin - buttonRight;
+      panel.style.transform = shift ? `translateX(${shift}px)` : "";
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -620,7 +678,8 @@ function ScheduleFilterMenu({
       </button>
       {isOpen ? (
         <div
-          className="absolute right-0 z-30 mt-1 w-56 rounded-lg border border-[var(--sc-surface-light-border)] bg-white p-2 shadow-lg shadow-black/10"
+          ref={panelRef}
+          className="absolute right-0 z-30 mt-1 w-56 max-w-[calc(100vw-1rem)] rounded-lg border border-[var(--sc-surface-light-border)] bg-white p-2"
           role="group"
           aria-label={`${field.label} values`}
         >
@@ -675,11 +734,15 @@ function ScheduleFilterMenu({
 
 function SummaryMetric({ label, value, detail }) {
   return (
-    <Panel variant="light" className="min-w-0 px-2 py-2.5 shadow-sm shadow-[rgba(8,25,21,0.04)]">
-      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/60">{label}</p>
-      <p className="mt-1 text-xl font-bold text-[var(--sc-surface-light-ink)]">{value}</p>
-      {detail ? <p className="mt-1 text-xs text-[var(--sc-surface-light-ink)]/70">{detail}</p> : null}
-    </Panel>
+    <div className="min-w-0">
+      <dt className={OVERVIEW_LABEL}>{label}</dt>
+      <dd className="mt-1 text-xl font-bold tabular-nums">
+        {value}
+        {detail ? (
+          <span className="ml-1.5 text-xs font-normal text-[var(--sc-surface-light-ink)]/65">{detail}</span>
+        ) : null}
+      </dd>
+    </div>
   );
 }
 
@@ -695,6 +758,9 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
   const [error, setError] = useState("");
   const [editingMatch, setEditingMatch] = useState(null);
   const [editForm, setEditForm] = useState(() => createEmptyMatchEditForm());
+  // A match with a log keeps its score in step with it (set by the database),
+  // so the form shows it read-only. Null while it is being checked.
+  const [editLogCheck, setEditLogCheck] = useState({ matchId: null, hasLog: null });
   const [editError, setEditError] = useState("");
   // The bracket game the match being edited is linked to, if any. A director
   // changing its teams can keep them: playoff resolution otherwise replaces
@@ -716,6 +782,61 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
       ignore = true;
     };
   }, [editingMatch?.id]);
+  // MVPs of the match being edited, when the event records them: the event's
+  // awards, the stored picks and the edits (`selection`, keyed by team id),
+  // and the rosters to pick from (read per team, so a team changed in the form
+  // gets its own roster).
+  const [editMvp, setEditMvp] = useState({ matchId: null, categories: [], selection: {}, error: "" });
+  const [mvpRosters, setMvpRosters] = useState({});
+  useEffect(() => {
+    const matchId = editingMatch?.id;
+    setEditMvp({ matchId: null, categories: [], selection: {}, error: "" });
+    if (!matchId || !selectedEventId) return undefined;
+    let ignore = false;
+    (async () => {
+      try {
+        const categories = getMvpCategories(await getEventMvpConfig(selectedEventId));
+        const stored = categories.length ? await getMatchMvps([matchId]) : new Map();
+        const teamIds = [editingMatch.team_a?.id, editingMatch.team_b?.id].filter(Boolean);
+        if (!ignore) {
+          setEditMvp({
+            matchId,
+            categories,
+            selection: Object.fromEntries(teamIds.map((teamId) => [teamId, mvpSelection(stored, matchId, teamId)])),
+            error: "",
+          });
+        }
+      } catch (err) {
+        if (!ignore) {
+          setEditMvp({
+            matchId,
+            categories: [],
+            selection: {},
+            error: err instanceof Error ? err.message : "Unable to load the MVPs.",
+          });
+        }
+      }
+    })();
+    return () => {
+      ignore = true;
+    };
+  }, [editingMatch, selectedEventId]);
+  const editMvpTeamA = editForm?.teamAId || "";
+  const editMvpTeamB = editForm?.teamBId || "";
+  useEffect(() => {
+    if (!editMvp.categories.length || !selectedEventId) return;
+    [editMvpTeamA, editMvpTeamB].forEach((teamId) => {
+      // A key present (null while loading) means it is loaded or on its way.
+      if (!teamId || teamId in mvpRosters) return;
+      setMvpRosters((current) => ({ ...current, [teamId]: null }));
+      getMvpCandidates(selectedEventId, teamId)
+        .then((players) => setMvpRosters((current) => ({ ...current, [teamId]: players })))
+        .catch(() => setMvpRosters((current) => ({ ...current, [teamId]: [] })));
+    });
+  }, [editMvp.categories.length, editMvpTeamA, editMvpTeamB, mvpRosters, selectedEventId]);
+  useEffect(() => {
+    setMvpRosters({});
+  }, [selectedEventId]);
   const [editSaving, setEditSaving] = useState(false);
   const [editDeleting, setEditDeleting] = useState(false);
   const [creatingMatch, setCreatingMatch] = useState(false);
@@ -920,6 +1041,8 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
     return rows.sort((a, b) => `${a.divisionName} ${a.name}`.localeCompare(`${b.divisionName} ${b.name}`));
   }, [eventSummary]);
   const normalizedEditForm = useMemo(() => normalizeEditForm(editForm), [editForm]);
+  const editMatchHasLog =
+    editingMatch?.id && editLogCheck.matchId === editingMatch.id ? editLogCheck.hasLog : null;
   const createPoolOptions = useMemo(
     () =>
       createForm.divisionId
@@ -974,18 +1097,42 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
       .map((teamId) => editTeamOptions.find((team) => team.id === teamId))
       .filter(Boolean);
   }, [normalizedEditForm.teamAId, normalizedEditForm.teamBId, editTeamOptions]);
-  const scorekeeperOptions = useMemo(
-    () =>
-      (linkedUsers || [])
-        .filter((user) => user?.id)
-        .map((user) => ({
-          id: user.id,
-          label: user.fullName || user.email || "Linked user",
-          email: user.email || "",
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    [linkedUsers],
-  );
+  // A match's scorekeeper whose event link has lapsed is not in `linkedUsers`;
+  // without this the box would read "Unassigned" although one is stored.
+  const [lapsedScorekeeper, setLapsedScorekeeper] = useState(null);
+  const editScorekeeperId = normalizedEditForm.scorekeeperId;
+  const editScorekeeperIsLinked = (linkedUsers || []).some((user) => user?.id === editScorekeeperId);
+  useEffect(() => {
+    if (!editScorekeeperId || editScorekeeperIsLinked) return undefined;
+    let active = true;
+    getProfileNameById(editScorekeeperId).then((name) => {
+      if (active) setLapsedScorekeeper({ id: editScorekeeperId, name });
+    });
+    return () => {
+      active = false;
+    };
+  }, [editScorekeeperId, editScorekeeperIsLinked]);
+  const scorekeeperOptions = useMemo(() => {
+    const options = (linkedUsers || [])
+      .filter((user) => user?.id)
+      .map((user) => ({
+        id: user.id,
+        label: user.fullName || user.email || "Linked user",
+        email: user.email || "",
+      }));
+    if (
+      editScorekeeperId &&
+      !editScorekeeperIsLinked &&
+      lapsedScorekeeper?.id === editScorekeeperId
+    ) {
+      options.push({
+        id: editScorekeeperId,
+        label: `${displayProfileName({ fullName: lapsedScorekeeper.name }, "Former crew member")} (no longer linked)`,
+        email: "",
+      });
+    }
+    return options.sort((a, b) => a.label.localeCompare(b.label));
+  }, [linkedUsers, editScorekeeperId, editScorekeeperIsLinked, lapsedScorekeeper]);
   const venueOptions = useMemo(() => {
     const lookup = new Map();
     (eventSummary?.venues || []).forEach((venue) => {
@@ -1056,11 +1203,11 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
       optionMaps.venue.set(values.venue, values.venue);
       optionMaps.division.set(values.division, values.division);
       optionMaps.status.set(values.status, values.status);
-      optionMaps.teamA.set(values.teamA, values.teamA);
-      optionMaps.scoreA.set(values.scoreA, values.scoreA);
-      optionMaps.scoreB.set(values.scoreB, values.scoreB);
-      optionMaps.teamB.set(values.teamB, values.teamB);
-      optionMaps.spirit.set(values.spirit, values.spirit);
+      ["teamA", "teamB"].forEach((key) => optionMaps.team.set(values[key], values[key]));
+      ["scoreA", "scoreB"].forEach((key) => optionMaps.score.set(values[key], values[key]));
+      ["spiritA", "spiritB"].forEach((key) =>
+        optionMaps.spirit.set(values[key], values[key] === "-" ? "None" : values[key]),
+      );
       optionMaps.captain.set(values.captain, values.captain);
     });
 
@@ -1088,21 +1235,27 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
       status: Array.from(optionMaps.status.entries())
         .map(([value, label]) => ({ value, label }))
         .sort((a, b) => a.label.localeCompare(b.label)),
-      teamA: Array.from(optionMaps.teamA.entries())
+      team: Array.from(optionMaps.team.entries())
         .map(([value, label]) => ({ value, label }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-      scoreA: Array.from(optionMaps.scoreA.entries())
+        .sort((a, b) => {
+          if (a.value === "TBD") return 1;
+          if (b.value === "TBD") return -1;
+          return a.label.localeCompare(b.label);
+        }),
+      score: Array.from(optionMaps.score.entries())
         .map(([value, label]) => ({ value, label }))
-        .sort((a, b) => Number(a.value) - Number(b.value)),
-      scoreB: Array.from(optionMaps.scoreB.entries())
-        .map(([value, label]) => ({ value, label }))
-        .sort((a, b) => Number(a.value) - Number(b.value)),
-      teamB: Array.from(optionMaps.teamB.entries())
-        .map(([value, label]) => ({ value, label }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
+        .sort((a, b) => {
+          if (a.value === "-") return 1;
+          if (b.value === "-") return -1;
+          return Number(a.value) - Number(b.value);
+        }),
       spirit: Array.from(optionMaps.spirit.entries())
         .map(([value, label]) => ({ value, label }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
+        .sort((a, b) => {
+          if (a.value === "-") return 1;
+          if (b.value === "-") return -1;
+          return Number(a.value) - Number(b.value);
+        }),
       captain: Array.from(optionMaps.captain.entries())
         .map(([value, label]) => ({ value, label }))
         .sort((a, b) => a.label.localeCompare(b.label)),
@@ -1118,9 +1271,13 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
   );
   const filteredMatches = useMemo(() => {
     return scheduleRows.filter((match) =>
-      SCHEDULE_FILTER_FIELDS.every(
-        (field) => !excludedValueSets[field.key].has(match.scheduleValues[field.key]),
-      ),
+      SCHEDULE_FILTER_FIELDS.every((field) => {
+        const excluded = excludedValueSets[field.key];
+        if (field.sides) {
+          return field.sides.some((key) => !excluded.has(match.scheduleValues[key]));
+        }
+        return !excluded.has(match.scheduleValues[field.key]);
+      }),
     );
   }, [scheduleRows, excludedValueSets]);
   const hasActiveScheduleFilters = useMemo(
@@ -1209,6 +1366,9 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
 
   const openMatchEditor = (match) => {
     setEditingMatch(match);
+    matchHasLogRows(match?.id).then((hasLog) => {
+      setEditLogCheck({ matchId: match?.id ?? null, hasLog });
+    });
     setEditForm(buildEditForm(match));
     setEditError("");
     setEditDeleting(false);
@@ -1360,8 +1520,19 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
       const startTime = buildStartTime(form.date, form.time);
       const scoreA = normalizeMatchScore(form.scoreA, "Team A score");
       const scoreB = normalizeMatchScore(form.scoreB, "Team B score");
-      const spiritScoresA = normalizeSpiritCategoryScores(form.spiritScores.teamA, "Team A");
-      const spiritScoresB = normalizeSpiritCategoryScores(form.spiritScores.teamB, "Team B");
+      // A spirit score is sent only when the director changed it, so saving a
+      // match never resubmits (or makes final) a score nobody touched.
+      const loadedSpirit = buildEditForm(editingMatch).spiritScores;
+      const spiritScoresA = getChangedSpiritScores(
+        form.spiritScores.teamA,
+        loadedSpirit.teamA,
+        getTeamOptionName(teamOptions, form.teamAId, "Team A"),
+      );
+      const spiritScoresB = getChangedSpiritScores(
+        form.spiritScores.teamB,
+        loadedSpirit.teamB,
+        getTeamOptionName(teamOptions, form.teamBId, "Team B"),
+      );
       const existingConfirmations = getTeamConfirmations(editingMatch);
       const teamAConfirmation = resolveTeamConfirmation(
         form.teamAConfirmed,
@@ -1450,6 +1621,32 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
         await saveTournamentDirectorSpiritScores(editingMatch.id, spiritEntries);
       }
 
+      // MVPs: every award of the event is sent for each team, so a removed
+      // pick deletes it. A team swapped out of the match loses its MVPs here.
+      if (editMvp.matchId === editingMatch.id && editMvp.categories.length) {
+        const fullSelection = (teamId) =>
+          Object.fromEntries(
+            editMvp.categories.map(({ key }) => [key, editMvp.selection[teamId]?.[key] || ""]),
+          );
+        const clearAll = Object.fromEntries(editMvp.categories.map(({ key }) => [key, ""]));
+        try {
+          for (const teamId of [form.teamAId, form.teamBId].filter(Boolean)) {
+            await saveOfficialMatchMvps(editingMatch.id, teamId, fullSelection(teamId));
+          }
+          const removedTeams = [editingMatch.team_a?.id, editingMatch.team_b?.id].filter(
+            (teamId) => teamId && teamId !== form.teamAId && teamId !== form.teamBId,
+          );
+          for (const teamId of removedTeams) {
+            await saveOfficialMatchMvps(editingMatch.id, teamId, clearAll);
+          }
+        } catch (mvpError) {
+          throw new Error(
+            `The match was saved, but the MVPs were not. ${mvpError instanceof Error ? mvpError.message : ""}`.trim(),
+            { cause: mvpError },
+          );
+        }
+      }
+
       invalidateTournamentOverview(selectedEventId);
       await loadOverview({ forceRefresh: true });
       setEditingMatch(null);
@@ -1486,8 +1683,8 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
   };
 
   return (
-    <div className="space-y-4">
-      <Card variant="light" className="space-y-3 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+    <div className="space-y-3">
+      <Card variant="light" className="space-y-3 p-4">
         <SectionHeader
           title="Overview"
           action={
@@ -1525,30 +1722,55 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
           </div>
         </div>
         {selectedEvent ? (
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-3">
-            <Panel variant="light" className="p-3 shadow-sm shadow-[rgba(8,25,21,0.04)]">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/60">Tournament</p>
-              <p className="mt-1 text-lg font-semibold text-[var(--sc-surface-light-ink)]">{selectedEvent.name}</p>
-              <p className="mt-1 text-sm text-[var(--sc-surface-light-ink)]/70">{selectedEvent.location || "Location not set"}</p>
-              <p className="mt-1 text-sm text-[var(--sc-surface-light-ink)]/70">
-                Current status:{" "}
-                <span className="font-semibold text-[var(--sc-surface-light-ink)]">
-                  {formatEventStatus(selectedEvent.status)}
-                </span>
-              </p>
-            </Panel>
-            <Panel variant="light" className="p-3 shadow-sm shadow-[rgba(8,25,21,0.04)]">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/60">Dates</p>
-              <p className="mt-1 text-lg font-semibold text-[var(--sc-surface-light-ink)]">{dateRangeLabel}</p>
-              <p className="mt-1 text-sm text-[var(--sc-surface-light-ink)]/70">{divisionCount} divisions, {venueCount} venues</p>
-            </Panel>
-            <Panel variant="light" className="p-3 shadow-sm shadow-[rgba(8,25,21,0.04)]">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/60">Participation</p>
-              <p className="mt-1 text-lg font-semibold text-[var(--sc-surface-light-ink)]">{summary?.uniqueTeamCount || 0} teams</p>
-              <p className="mt-1 text-sm text-[var(--sc-surface-light-ink)]/70">{totalMatches} matches loaded</p>
-            </Panel>
+          // Event facts and match counts as flat rows in this one card,
+          // separated by rules rather than boxes of their own.
+          <div className="border-t border-light-edge/15 pt-3">
+            <dl className="grid gap-3 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-light-edge/15">
+              <div className="min-w-0 sm:pr-4">
+                <dt className={OVERVIEW_LABEL}>Tournament</dt>
+                <dd className="mt-1 text-lg font-semibold">{selectedEvent.name}</dd>
+                <dd className="mt-0.5 text-sm text-[var(--sc-surface-light-ink)]/70">
+                  {selectedEvent.location || "Location not set"} · {formatEventStatus(selectedEvent.status)}
+                </dd>
+              </div>
+              <div className="min-w-0 sm:px-4">
+                <dt className={OVERVIEW_LABEL}>Dates</dt>
+                <dd className="mt-1 text-lg font-semibold">{dateRangeLabel}</dd>
+                <dd className="mt-0.5 text-sm text-[var(--sc-surface-light-ink)]/70">
+                  {divisionCount} divisions, {venueCount} venues
+                </dd>
+              </div>
+              <div className="min-w-0 sm:pl-4">
+                <dt className={OVERVIEW_LABEL}>Participation</dt>
+                <dd className="mt-1 text-lg font-semibold">{summary?.uniqueTeamCount || 0} teams</dd>
+                <dd className="mt-0.5 text-sm text-[var(--sc-surface-light-ink)]/70">{totalMatches} matches loaded</dd>
+              </div>
+            </dl>
           </div>
         ) : null}
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-y-3 border-t border-light-edge/15 pt-3">
+          <SummaryMetric label="Matches" value={totalMatches} />
+          <SummaryMetric
+            label="Completed"
+            value={summary?.completedMatches || 0}
+            detail={`of ${totalMatches}`}
+          />
+          <SummaryMetric
+            label="Live"
+            value={summary?.liveMatches || 0}
+            detail={`of ${totalMatches}`}
+          />
+          <SummaryMetric
+            label="Scheduled"
+            value={summary?.scheduledMatches || 0}
+            detail={`of ${totalMatches}`}
+          />
+          <SummaryMetric
+            label="Captain confirmed"
+            value={summary?.confirmedMatches || 0}
+            detail={`of ${totalMatches}`}
+          />
+        </dl>
         {error ? (
           <Panel variant="light" className="border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
             {error}
@@ -1556,31 +1778,7 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
         ) : null}
       </Card>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
-        <SummaryMetric label="Matches" value={totalMatches} detail="All rows in schedule order" />
-        <SummaryMetric
-          label="Completed"
-          value={summary?.completedMatches || 0}
-          detail={formatRatio(summary?.completedMatches || 0, totalMatches)}
-        />
-        <SummaryMetric
-          label="Live"
-          value={summary?.liveMatches || 0}
-          detail={formatRatio(summary?.liveMatches || 0, totalMatches)}
-        />
-        <SummaryMetric
-          label="Scheduled"
-          value={summary?.scheduledMatches || 0}
-          detail={formatRatio(summary?.scheduledMatches || 0, totalMatches)}
-        />
-        <SummaryMetric
-          label="Captain Confirmed"
-          value={summary?.confirmedMatches || 0}
-          detail={formatRatio(summary?.confirmedMatches || 0, totalMatches)}
-        />
-      </div>
-
-      <Card variant="light" className="space-y-3 p-4 pb-0 shadow-sm shadow-[rgba(8,25,21,0.05)]">
+      <Card variant="light" className="space-y-3 p-4 pb-0">
         <SectionHeader
           title="Chronological schedule"
           action={
@@ -1767,7 +1965,7 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
                             event.stopPropagation();
                             openMatchEditor(match);
                           }}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--sc-surface-light-border)] bg-white text-[var(--sc-surface-light-ink)] shadow-sm transition hover:bg-light-tint focus:outline-none focus:ring-2 focus:ring-light-primary/40"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--sc-surface-light-border)] bg-white text-[var(--sc-surface-light-ink)] transition hover:bg-light-tint focus:outline-none focus:ring-2 focus:ring-light-primary/40"
                           aria-label={`Edit match ${match.displayTeamA} vs ${match.displayTeamB}`}
                           title="Edit match"
                         >
@@ -1812,7 +2010,7 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
           <Card
             as="form"
             variant="light"
-            className="relative max-h-[94vh] w-full max-w-3xl overflow-auto p-4 shadow-2xl shadow-black/20"
+            className="relative max-h-[94vh] w-full max-w-3xl overflow-auto p-4"
             onSubmit={handleSaveMatchCreate}
           >
             <button
@@ -2161,7 +2359,7 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
           <Card
             as="form"
             variant="light"
-            className="relative max-h-[94vh] w-full max-w-3xl overflow-auto p-4 shadow-2xl shadow-black/20"
+            className="relative max-h-[94vh] w-full max-w-3xl overflow-auto p-4"
             onSubmit={handleSaveMatchEdit}
           >
             <button
@@ -2187,426 +2385,388 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
                 <path d="m6 6 12 12" />
               </svg>
             </button>
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sc-surface-light-border)] pb-3 pr-10">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/60">Edit match</p>
-                <h3 id="td-edit-match-title" className="text-lg font-bold text-[var(--sc-surface-light-ink)]">
-                  {selectedEvent?.name || "Selected event"}
-                </h3>
-                <p className="mt-1 break-all text-xs text-[var(--sc-surface-light-ink)]/65">
-                  Match ID: {editingMatch.id}
-                </p>
-                <p className="mt-1 text-xs text-[var(--sc-surface-light-ink)]/65">
-                  {editingMatch.displayTeamA} vs {editingMatch.displayTeamB}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-3">
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Event</span>
-                <select value={selectedEventId} disabled className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}>
-                  <option value={selectedEventId}>{selectedEvent?.name || selectedEventId}</option>
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Division</span>
-                <select
-                  value={normalizedEditForm.divisionId}
-                  onChange={(event) => handleEditField("divisionId", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
-                >
-                  <option value="">Unassigned</option>
-                  {divisionOptions.map((division) => (
-                    <option key={division.id} value={division.id}>
-                      {division.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Pool</span>
-                <select
-                  value={normalizedEditForm.poolId}
-                  onChange={(event) => handleEditField("poolId", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
-                >
-                  <option value="">Unassigned</option>
-                  {editPoolOptions.map((pool) => (
-                    <option key={pool.id} value={pool.id}>
-                      {pool.divisionName} - {pool.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Venue</span>
-                <select
-                  value={normalizedEditForm.venueId}
-                  onChange={(event) => handleEditField("venueId", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
-                >
-                  <option value="">Unassigned</option>
-                  {venueOptions.map((venue) => (
-                    <option key={venue.id} value={venue.id}>
-                      {formatVenueLabel(venue)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Date</span>
-                <input
-                  type="date"
-                  value={normalizedEditForm.date}
-                  onChange={(event) => handleEditField("date", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Time</span>
-                <input
-                  type="time"
-                  value={normalizedEditForm.time}
-                  onChange={(event) => handleEditField("time", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Status</span>
-                <select
-                  value={normalizedEditForm.status}
-                  onChange={(event) => handleEditField("status", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
-                >
-                  {statusOptions.map((status) => (
-                    <option key={status} value={status}>
-                      {describeStatusOption(
-                        status,
-                        teamOptions.find((team) => team.id === normalizedEditForm.teamAId)?.name,
-                        teamOptions.find((team) => team.id === normalizedEditForm.teamBId)?.name,
-                      )}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Scorekeeper</span>
-                <select
-                  value={normalizedEditForm.scorekeeperId}
-                  onChange={(event) => handleEditField("scorekeeperId", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
-                >
-                  <option value="">Unassigned</option>
-                  {scorekeeperOptions.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.email ? `${user.label} - ${user.email}` : user.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_5.5rem]">
-                <label className="block min-w-0">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Team A</span>
-                  <select
-                    value={normalizedEditForm.teamAId}
-                    onChange={(event) => handleEditField("teamAId", event.target.value)}
-                    className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
-                  >
-                    <option value="">Unassigned</option>
-                    {editTeamOptions.map((team) => (
-                      <option key={team.id} value={team.id}>
-                        {team.short_name ? `${team.short_name} - ${team.name}` : team.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Score</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    inputMode="numeric"
-                    value={normalizedEditForm.scoreA}
-                    onChange={(event) => handleEditField("scoreA", event.target.value)}
-                    className={`${LIGHT_INPUT_CLASS} mt-1 w-full tabular-nums`}
-                    aria-label={`${getTeamOptionName(teamOptions, normalizedEditForm.teamAId, "Team A")} score`}
-                  />
-                </label>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_5.5rem]">
-                <label className="block min-w-0">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Team B</span>
-                  <select
-                    value={normalizedEditForm.teamBId}
-                    onChange={(event) => handleEditField("teamBId", event.target.value)}
-                    className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
-                  >
-                    <option value="">Unassigned</option>
-                    {editTeamOptions.map((team) => (
-                      <option key={team.id} value={team.id}>
-                        {team.short_name ? `${team.short_name} - ${team.name}` : team.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Score</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    inputMode="numeric"
-                    value={normalizedEditForm.scoreB}
-                    onChange={(event) => handleEditField("scoreB", event.target.value)}
-                    className={`${LIGHT_INPUT_CLASS} mt-1 w-full tabular-nums`}
-                    aria-label={`${getTeamOptionName(teamOptions, normalizedEditForm.teamBId, "Team B")} score`}
-                  />
-                </label>
-              </div>
-              {editBracketNode && isPendingStatus(normalizedEditForm.status) ? (
-                <div className="col-span-full rounded-lg border border-[var(--sc-surface-light-border)] px-3 py-2 text-sm text-[var(--sc-surface-light-ink)]">
-                  {isNodePinned(editBracketNode) &&
-                  editBracketNode.source_a?.teamId === normalizedEditForm.teamAId &&
-                  editBracketNode.source_b?.teamId === normalizedEditForm.teamBId ? (
-                    <p>
-                      This is {editBracketNode.name || "a bracket game"}
-                      {editBracketNode.bracket?.name ? ` in ${editBracketNode.bracket.name}` : ""}. Its teams are fixed,
-                      so playoff resolution will not change them.
-                    </p>
-                  ) : (
-                    <label className="flex items-start gap-2">
-                      <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={Boolean(normalizedEditForm.keepBracketTeams)}
-                        onChange={(event) => handleEditField("keepBracketTeams", event.target.checked)}
-                        disabled={!normalizedEditForm.teamAId || !normalizedEditForm.teamBId}
-                      />
-                      <span>
-                        Keep these teams. This is {editBracketNode.name || "a bracket game"}
-                        {editBracketNode.bracket?.name ? ` in ${editBracketNode.bracket.name}` : ""}, and playoff
-                        resolution replaces the teams of a game that has not started. Ticked, the game is set to these
-                        two teams and resolution leaves it alone. To undo, set its sources again on Playoff structure.
-                      </span>
-                    </label>
-                  )}
-                </div>
-              ) : null}
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Starting team</span>
-                <select
-                  value={normalizedEditForm.startingTeamId}
-                  onChange={(event) => handleEditField("startingTeamId", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
-                >
-                  <option value="">Unassigned</option>
-                  {editStartingTeamOptions.map((team) => (
-                    <option key={team.id} value={team.id}>
-                      {team.short_name || team.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">ABBA pattern</span>
-                <input
-                  type="text"
-                  value={normalizedEditForm.abbaPattern}
-                  onChange={(event) => handleEditField("abbaPattern", event.target.value)}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
-                  placeholder="ABBA"
-                />
-              </label>
+            <div className="border-b border-[var(--sc-surface-light-border)] pb-3 pr-10">
+              <h3 id="td-edit-match-title" className="text-lg font-bold text-[var(--sc-surface-light-ink)]">
+                {editingMatch.displayTeamA} vs {editingMatch.displayTeamB}
+              </h3>
+              <p className="mt-0.5 text-sm text-[var(--sc-surface-light-ink)]/70">
+                {selectedEvent?.name || "Selected event"}
+              </p>
+              <p className="mt-0.5 break-all text-xs text-[var(--sc-surface-light-ink)]/55">
+                Match ID: {editingMatch.id}
+              </p>
             </div>
 
             {(() => {
-              const sides = [
-                {
-                  key: "teamA",
-                  name: getTeamOptionName(teamOptions, normalizedEditForm.teamAId, "Team A"),
-                },
-                {
-                  key: "teamB",
-                  name: getTeamOptionName(teamOptions, normalizedEditForm.teamBId, "Team B"),
-                },
+              const teamAName = getTeamOptionName(teamOptions, normalizedEditForm.teamAId, "Team A");
+              const teamBName = getTeamOptionName(teamOptions, normalizedEditForm.teamBId, "Team B");
+              const teamFields = [
+                { key: "A", teamField: "teamAId", scoreField: "scoreA", name: teamAName },
+                { key: "B", teamField: "teamBId", scoreField: "scoreB", name: teamBName },
               ];
-              const confirmedCount =
-                Number(normalizedEditForm.teamAConfirmed) + Number(normalizedEditForm.teamBConfirmed);
-              const statusLabel =
-                confirmedCount === 2
-                  ? "Confirmed by both captains"
-                  : confirmedCount === 1
-                    ? "1 of 2 captains confirmed"
-                    : "Not confirmed";
-              const statusClass =
-                confirmedCount === 2
-                  ? "bg-emerald-100 text-emerald-800"
-                  : confirmedCount === 1
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-slate-200 text-slate-700";
+              const mvpTeams = [
+                { teamId: normalizedEditForm.teamAId, name: teamAName },
+                { teamId: normalizedEditForm.teamBId, name: teamBName },
+              ];
+              const showMvps = editMvp.matchId === editingMatch.id && editMvp.categories.length > 0;
+              const mediaSummary = summariseMedia(normalizedEditForm.hasMedia, normalizedEditForm.mediaProvider);
               return (
-                <div className="mt-3 space-y-3 rounded-lg border border-[var(--sc-surface-light-border)] bg-white p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">
-                      Result confirmation
-                    </span>
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wide ${statusClass}`}
-                    >
-                      {statusLabel}
-                    </span>
-                  </div>
-                  {sides.map(({ key, name }) => {
-                    const confirmed = normalizedEditForm[`${key}Confirmed`];
-                    // Time is filled automatically: the standing confirmation's
-                    // time, or "on save" for a fresh tick.
-                    const existingAt = getTeamConfirmations(editingMatch)[key];
-                    const stamp = !confirmed
-                      ? "Not confirmed"
-                      : existingAt
-                        ? formatConfirmationStamp(existingAt)
-                        : "Time set on save";
-                    return (
+                <>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    {teamFields.map(({ key, teamField, scoreField, name }) => (
                       <div
                         key={key}
-                        className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--sc-surface-light-border)]/20 pt-3"
+                        className={`grid gap-2 ${
+                          editMatchHasLog === true ? "grid-cols-[minmax(0,1fr)_3.5rem]" : "grid-cols-[minmax(0,1fr)_5rem]"
+                        }`}
                       >
-                        <label className="flex items-center gap-3 text-sm font-semibold text-[var(--sc-surface-light-ink)]">
+                        <label className="block min-w-0">
+                          <span className={EDIT_FIELD_LABEL}>Team {key}</span>
+                          <select
+                            value={normalizedEditForm[teamField]}
+                            onChange={(event) => handleEditField(teamField, event.target.value)}
+                            className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
+                          >
+                            <option value="">Unassigned</option>
+                            {editTeamOptions.map((team) => (
+                              <option key={team.id} value={team.id}>
+                                {team.short_name ? `${team.short_name} - ${team.name}` : team.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className={EDIT_FIELD_LABEL}>Score</span>
+                          {/* Set by the match log: a plain text box, narrow and without
+                              the number box's up and down arrows, so it reads as fixed. */}
+                          <input
+                            type={editMatchHasLog === true ? "text" : "number"}
+                            min="0"
+                            step="1"
+                            inputMode="numeric"
+                            value={normalizedEditForm[scoreField]}
+                            onChange={(event) => handleEditField(scoreField, event.target.value)}
+                            readOnly={editMatchHasLog === true}
+                            title={editMatchHasLog === true ? "Set by the match log. Change it in Match corrections." : undefined}
+                            className={`${LIGHT_INPUT_CLASS} mt-1 w-full tabular-nums ${editMatchHasLog === true ? "cursor-default text-center opacity-60" : ""}`}
+                            aria-label={`${name} score`}
+                          />
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                  {editMatchHasLog === true ? (
+                    <p className="mt-1 text-xs text-[var(--sc-surface-light-ink)]/60">
+                      The score is set by the match log. Change it in Match corrections.
+                    </p>
+                  ) : null}
+
+                  {editBracketNode && isPendingStatus(normalizedEditForm.status) ? (
+                    <div className="mt-3 rounded-lg border border-[var(--sc-surface-light-border)] px-3 py-2 text-sm text-[var(--sc-surface-light-ink)]">
+                      {isNodePinned(editBracketNode) &&
+                      editBracketNode.source_a?.teamId === normalizedEditForm.teamAId &&
+                      editBracketNode.source_b?.teamId === normalizedEditForm.teamBId ? (
+                        <p>
+                          This is {editBracketNode.name || "a bracket game"}
+                          {editBracketNode.bracket?.name ? ` in ${editBracketNode.bracket.name}` : ""}. Its teams are fixed,
+                          so playoff resolution will not change them.
+                        </p>
+                      ) : (
+                        <label className="flex items-start gap-2">
                           <input
                             type="checkbox"
-                            checked={confirmed}
-                            onChange={(event) => handleEditField(`${key}Confirmed`, event.target.checked)}
-                            className="h-4 w-4"
-                            style={{ accentColor: "var(--sc-light-primary)" }}
+                            className="mt-1"
+                            checked={Boolean(normalizedEditForm.keepBracketTeams)}
+                            onChange={(event) => handleEditField("keepBracketTeams", event.target.checked)}
+                            disabled={!normalizedEditForm.teamAId || !normalizedEditForm.teamBId}
                           />
-                          {name} confirmed
+                          <span>
+                            Keep these teams. This is {editBracketNode.name || "a bracket game"}
+                            {editBracketNode.bracket?.name ? ` in ${editBracketNode.bracket.name}` : ""}, and playoff
+                            resolution replaces the teams of a game that has not started. Ticked, the game is set to these
+                            two teams and resolution leaves it alone. To undo, set its sources again on Playoff structure.
+                          </span>
                         </label>
-                        <span className="text-xs text-[var(--sc-surface-light-ink)]/65">{stamp}</span>
+                      )}
+                    </div>
+                  ) : null}
+
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>Date</span>
+                      <input
+                        type="date"
+                        value={normalizedEditForm.date}
+                        onChange={(event) => handleEditField("date", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>Time</span>
+                      <input
+                        type="time"
+                        value={normalizedEditForm.time}
+                        onChange={(event) => handleEditField("time", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>Venue</span>
+                      <select
+                        value={normalizedEditForm.venueId}
+                        onChange={(event) => handleEditField("venueId", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
+                      >
+                        <option value="">Unassigned</option>
+                        {venueOptions.map((venue) => (
+                          <option key={venue.id} value={venue.id}>
+                            {formatVenueLabel(venue)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>Division</span>
+                      <select
+                        value={normalizedEditForm.divisionId}
+                        onChange={(event) => handleEditField("divisionId", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
+                      >
+                        <option value="">Unassigned</option>
+                        {divisionOptions.map((division) => (
+                          <option key={division.id} value={division.id}>
+                            {division.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>Pool</span>
+                      <select
+                        value={normalizedEditForm.poolId}
+                        onChange={(event) => handleEditField("poolId", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
+                      >
+                        <option value="">Unassigned</option>
+                        {editPoolOptions.map((pool) => (
+                          <option key={pool.id} value={pool.id}>
+                            {pool.divisionName} - {pool.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>Status</span>
+                      <select
+                        value={normalizedEditForm.status}
+                        onChange={(event) => handleEditField("status", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
+                      >
+                        {statusOptions.map((status) => (
+                          <option key={status} value={status}>
+                            {describeStatusOption(
+                              status,
+                              teamOptions.find((team) => team.id === normalizedEditForm.teamAId)?.name,
+                              teamOptions.find((team) => team.id === normalizedEditForm.teamBId)?.name,
+                            )}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>Scorekeeper</span>
+                      <select
+                        value={normalizedEditForm.scorekeeperId}
+                        onChange={(event) => handleEditField("scorekeeperId", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
+                      >
+                        <option value="">Unassigned</option>
+                        {scorekeeperOptions.map((user) => (
+                          <option key={user.id} value={user.id}>
+                            {user.email ? `${user.label} - ${user.email}` : user.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>Starting team</span>
+                      <select
+                        value={normalizedEditForm.startingTeamId}
+                        onChange={(event) => handleEditField("startingTeamId", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full appearance-none`}
+                      >
+                        <option value="">Unassigned</option>
+                        {editStartingTeamOptions.map((team) => (
+                          <option key={team.id} value={team.id}>
+                            {team.short_name || team.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className={EDIT_FIELD_LABEL}>ABBA pattern</span>
+                      <input
+                        type="text"
+                        value={normalizedEditForm.abbaPattern}
+                        onChange={(event) => handleEditField("abbaPattern", event.target.value)}
+                        className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
+                        placeholder="ABBA"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mt-4">
+                    <EditSection
+                      title="Result confirmation"
+                      summary={summariseConfirmation([
+                        { name: teamAName, confirmed: normalizedEditForm.teamAConfirmed },
+                        { name: teamBName, confirmed: normalizedEditForm.teamBConfirmed },
+                      ])}
+                    >
+                      <div className="divide-y divide-light-edge/15 rounded-lg border border-light-edge/25 bg-white">
+                        {[
+                          { key: "teamA", name: teamAName },
+                          { key: "teamB", name: teamBName },
+                        ].map(({ key, name }) => {
+                          const confirmed = normalizedEditForm[`${key}Confirmed`];
+                          // Time is filled automatically: the standing confirmation's
+                          // time, or "on save" for a fresh tick.
+                          const existingAt = getTeamConfirmations(editingMatch)[key];
+                          const stamp = !confirmed
+                            ? "Not confirmed"
+                            : existingAt
+                              ? formatConfirmationStamp(existingAt)
+                              : "Time set on save";
+                          return (
+                            <label
+                              key={key}
+                              className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm text-[var(--sc-surface-light-ink)]"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={confirmed}
+                                onChange={(event) => handleEditField(`${key}Confirmed`, event.target.checked)}
+                                className="h-4 w-4"
+                                style={{ accentColor: "var(--sc-light-primary)" }}
+                              />
+                              <span className="font-semibold">{name}</span>
+                              <span className="ml-auto text-xs text-[var(--sc-surface-light-ink)]/65">{stamp}</span>
+                            </label>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                  <p className="text-xs text-[var(--sc-surface-light-ink)]/65">
-                    Unticking a team reopens the result for that team&apos;s captain, including their spirit
-                    score. The result counts as confirmed only when both teams are ticked.
-                  </p>
-                </div>
+                      <p className="text-xs text-[var(--sc-surface-light-ink)]/65">
+                        Unticking a team reopens the result for that team&apos;s captain, including their spirit score
+                        and MVPs. The result counts as confirmed only when both teams are ticked.
+                      </p>
+                    </EditSection>
+
+                    <EditSection
+                      title="Spirit scores"
+                      summary={summariseSpirit([
+                        { name: teamAName, total: getSpiritScoreTotal(normalizedEditForm.spiritScores.teamA) },
+                        { name: teamBName, total: getSpiritScoreTotal(normalizedEditForm.spiritScores.teamB) },
+                      ])}
+                    >
+                      <p className="text-sm text-[var(--sc-surface-light-ink)]/75">
+                        The score each team received from its opponent, 0 to {SPIRIT_MAX_SCORE} per category. A team
+                        left blank or unchanged is not saved.
+                      </p>
+                      <SpiritScoreTable
+                        categories={SPIRIT_CATEGORIES}
+                        teams={[
+                          { key: "teamA", name: teamAName },
+                          { key: "teamB", name: teamBName },
+                        ]}
+                        values={normalizedEditForm.spiritScores}
+                        maxScore={SPIRIT_MAX_SCORE}
+                        onChange={handleSpiritField}
+                        getTotal={getSpiritScoreTotal}
+                        disabled={editSaving || editDeleting}
+                      />
+                    </EditSection>
+
+                    {editMvp.error ? (
+                      <EditSection title="MVPs" summary="Could not load">
+                        <p className="text-sm text-rose-700">{editMvp.error}</p>
+                      </EditSection>
+                    ) : showMvps ? (
+                      <EditSection title="MVPs" summary={summariseMvps(editMvp.categories, mvpTeams, editMvp.selection)}>
+                        <p className="text-sm text-[var(--sc-surface-light-ink)]/75">
+                          The MVPs each team received from its opponent.
+                        </p>
+                        <MatchMvpEditor
+                          categories={editMvp.categories}
+                          teams={mvpTeams}
+                          rosters={mvpRosters}
+                          selection={editMvp.selection}
+                          onChange={(teamId, next) =>
+                            setEditMvp((current) => ({ ...current, selection: { ...current.selection, [teamId]: next } }))
+                          }
+                          disabled={editSaving || editDeleting}
+                        />
+                      </EditSection>
+                    ) : null}
+
+                    <EditSection title="Media" summary={mediaSummary}>
+                      <label className="flex items-center gap-3 text-sm font-semibold text-[var(--sc-surface-light-ink)]">
+                        <input
+                          type="checkbox"
+                          checked={normalizedEditForm.hasMedia}
+                          onChange={(event) => handleEditField("hasMedia", event.target.checked)}
+                          className="h-4 w-4"
+                          style={{ accentColor: "var(--sc-light-primary)" }}
+                        />
+                        Has media
+                      </label>
+                      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]">
+                        <label className="block">
+                          <span className={EDIT_FIELD_LABEL}>Provider</span>
+                          <input
+                            type="text"
+                            value={normalizedEditForm.mediaProvider}
+                            onChange={(event) => handleEditField("mediaProvider", event.target.value)}
+                            className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
+                            placeholder="youtube"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className={EDIT_FIELD_LABEL}>URL</span>
+                          <input
+                            type="url"
+                            value={normalizedEditForm.mediaUrl}
+                            onChange={(event) => handleEditField("mediaUrl", event.target.value)}
+                            className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
+                            placeholder="https://"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className={EDIT_FIELD_LABEL}>Status</span>
+                          <input
+                            type="text"
+                            value={normalizedEditForm.mediaStatus}
+                            onChange={(event) => handleEditField("mediaStatus", event.target.value)}
+                            className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
+                            placeholder="ready"
+                          />
+                        </label>
+                      </div>
+                      <label className="block">
+                        <span className={EDIT_FIELD_LABEL}>Media link JSON</span>
+                        <textarea
+                          value={normalizedEditForm.mediaLinkJson}
+                          onChange={(event) => handleEditField("mediaLinkJson", event.target.value)}
+                          rows={3}
+                          className={`${LIGHT_INPUT_CLASS} mt-1 w-full font-mono text-xs`}
+                          placeholder='{"primary":{"provider":"youtube","url":"https://...","status":"ready"}}'
+                          spellCheck={false}
+                        />
+                      </label>
+                    </EditSection>
+                  </div>
+                </>
               );
             })()}
-
-            <div className="mt-3 space-y-3 rounded-lg border border-[var(--sc-surface-light-border)] bg-white p-3">
-              <label className="flex items-center gap-3 text-sm font-semibold text-[var(--sc-surface-light-ink)]">
-                <input
-                  type="checkbox"
-                  checked={normalizedEditForm.hasMedia}
-                  onChange={(event) => handleEditField("hasMedia", event.target.checked)}
-                  className="h-4 w-4"
-                  style={{ accentColor: "var(--sc-light-primary)" }}
-                />
-                Has media
-              </label>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Media provider</span>
-                  <input
-                    type="text"
-                    value={normalizedEditForm.mediaProvider}
-                    onChange={(event) => handleEditField("mediaProvider", event.target.value)}
-                    className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
-                    placeholder="youtube"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Media URL</span>
-                  <input
-                    type="url"
-                    value={normalizedEditForm.mediaUrl}
-                    onChange={(event) => handleEditField("mediaUrl", event.target.value)}
-                    className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
-                    placeholder="https://"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Media status</span>
-                  <input
-                    type="text"
-                    value={normalizedEditForm.mediaStatus}
-                    onChange={(event) => handleEditField("mediaStatus", event.target.value)}
-                    className={`${LIGHT_INPUT_CLASS} mt-1 w-full`}
-                    placeholder="ready"
-                  />
-                </label>
-              </div>
-              <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">Media link JSON</span>
-                <textarea
-                  value={normalizedEditForm.mediaLinkJson}
-                  onChange={(event) => handleEditField("mediaLinkJson", event.target.value)}
-                  rows={3}
-                  className={`${LIGHT_INPUT_CLASS} mt-1 w-full font-mono text-xs`}
-                  placeholder='{"primary":{"provider":"youtube","url":"https://...","status":"ready"}}'
-                  spellCheck={false}
-                />
-              </label>
-            </div>
-
-            <p className="mt-3 text-sm text-[var(--sc-surface-light-ink)]/75">
-              Spirit scores each team received from its opponent, 0 to {SPIRIT_MAX_SCORE} per category.
-            </p>
-            <div className="mt-1 overflow-hidden rounded-lg border border-[var(--sc-surface-light-border)] bg-white">
-              <table className="min-w-full divide-y divide-[var(--sc-surface-light-border)] text-sm">
-                <thead className="bg-light-tint">
-                  <tr>
-                    <th className="px-1 py-1.5 text-left text-xs font-semibold uppercase tracking-[0.1em] text-[var(--sc-surface-light-ink)]/60">
-                      Category
-                    </th>
-                    <th className="px-1 py-1.5 text-left text-xs font-semibold uppercase tracking-[0.1em] text-[var(--sc-surface-light-ink)]/60">
-                      {getTeamOptionName(teamOptions, normalizedEditForm.teamAId, "Team A")}
-                    </th>
-                    <th className="px-1 py-1.5 text-left text-xs font-semibold uppercase tracking-[0.1em] text-[var(--sc-surface-light-ink)]/60">
-                      {getTeamOptionName(teamOptions, normalizedEditForm.teamBId, "Team B")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--sc-surface-light-border)]/70">
-                  {SPIRIT_CATEGORIES.map((category) => (
-                    <tr key={category.key}>
-                      <td className="px-1 py-1.5 font-semibold text-[var(--sc-surface-light-ink)]">
-                        {category.label}
-                      </td>
-                      {["teamA", "teamB"].map((teamKey) => (
-                        <td key={`${category.key}-${teamKey}`} className="px-1 py-1.5">
-                          <input
-                            type="number"
-                            min="0"
-                            max={SPIRIT_MAX_SCORE}
-                            step="1"
-                            value={normalizedEditForm.spiritScores[teamKey][category.key]}
-                            onChange={(event) => handleSpiritField(teamKey, category.key, event.target.value)}
-                            className={`${LIGHT_INPUT_CLASS} w-16 px-2`}
-                            placeholder={`0–${SPIRIT_MAX_SCORE}`}
-                            aria-label={`${category.label} ${teamKey === "teamA" ? "Team A" : "Team B"}`}
-                          />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  <tr className="bg-light-zebra">
-                    <td className="px-1 py-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/60">
-                      Total
-                    </td>
-                    <td className="px-1 py-1.5 font-bold tabular-nums text-[var(--sc-surface-light-ink)]">
-                      {hasSpiritScoreValues(normalizedEditForm.spiritScores.teamA) ? getSpiritScoreTotal(normalizedEditForm.spiritScores.teamA) : "-"}
-                    </td>
-                    <td className="px-1 py-1.5 font-bold tabular-nums text-[var(--sc-surface-light-ink)]">
-                      {hasSpiritScoreValues(normalizedEditForm.spiritScores.teamB) ? getSpiritScoreTotal(normalizedEditForm.spiritScores.teamB) : "-"}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
             {editError ? (
               <Panel variant="light" className="mt-3 border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {editError}
@@ -2617,7 +2777,7 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
               <button
                 type="button"
                 onClick={handleDeleteMatch}
-                className="flex h-11 w-11 items-center justify-center rounded-full border border-red-700 bg-red-600 text-white shadow-[var(--sc-shadow-lift)] transition hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-red-700 bg-red-600 text-white transition hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500"
                 disabled={editSaving || editDeleting}
                 aria-label={editDeleting ? "Deleting match" : "Delete match"}
                 title={editDeleting ? "Deleting..." : "Delete match"}

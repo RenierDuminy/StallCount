@@ -21,7 +21,21 @@ const TONES = {
  * What each value means on the WFDF scoresheet ("0 Poor · 1 Not so good ...").
  * The blocks show only the number, so every form that uses them shows this.
  */
-export function SpiritScaleLegend({ className = "" }) {
+export function SpiritScaleLegend({ className = "", stacked = false }) {
+  // `stacked`: two rows, the values evenly spaced on top and each one's
+  // wording under it (the Spirit Scores page's "How to score").
+  if (stacked) {
+    return (
+      <dl className={`grid grid-cols-5 gap-x-2 text-center text-xs ${className}`}>
+        {SPIRIT_SCALE.map(({ value, label }) => (
+          <div key={value} className="flex flex-col items-center gap-0.5">
+            <dt className="text-base font-semibold tabular-nums">{value}</dt>
+            <dd className="leading-tight">{label}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
   return (
     <p className={`text-xs ${className}`}>
       {SPIRIT_SCALE.map(({ value, label }, index) => (

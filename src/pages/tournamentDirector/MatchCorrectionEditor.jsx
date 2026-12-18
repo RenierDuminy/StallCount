@@ -4,7 +4,7 @@ import { MATCH_LOG_EVENT_CODES } from "../../services/matchLogService";
 import { sortPlayersByName, formatPlayerLabel } from "../../utils/playerList";
 
 const LIGHT_INPUT_CLASS =
-  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] shadow-sm focus:border-[var(--sc-border-strong)] focus:outline-none";
+  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] focus:border-[var(--sc-border-strong)] focus:outline-none";
 
 const SCORING_CODES = new Set([MATCH_LOG_EVENT_CODES.SCORE, MATCH_LOG_EVENT_CODES.CALAHAN]);
 
@@ -84,6 +84,8 @@ export default function MatchCorrectionEditor({
   match,
   rosters,
   eventDefinitions,
+  // Who logged the entry (set by the database; shown, never editable).
+  loggedBy = null,
   saving,
   onCancel,
   onSubmit,
@@ -246,7 +248,7 @@ export default function MatchCorrectionEditor({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <Card
         variant="light"
-        className="max-h-[90vh] w-full max-w-xl space-y-3 overflow-y-auto p-4 shadow-xl"
+        className="max-h-[90vh] w-full max-w-xl space-y-3 overflow-y-auto p-4"
       >
         <div>
           <h3 className="text-base font-semibold text-[var(--sc-surface-light-ink)]">
@@ -254,7 +256,7 @@ export default function MatchCorrectionEditor({
           </h3>
           <p className="mt-1 text-xs text-[var(--sc-surface-light-ink)]/70">
             {isEdit
-              ? `Recorded at ${formatDateTime(log?.timestamp)}`
+              ? `Recorded at ${formatDateTime(log?.timestamp)}${loggedBy ? ` · Logged by ${loggedBy}` : ""}`
               : `Will be inserted ${state.anchorLabel}`}
           </p>
         </div>

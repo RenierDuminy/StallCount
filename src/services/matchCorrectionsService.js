@@ -23,6 +23,7 @@ import {
 import { updateMatch } from "./matchService";
 import { deriveMatchLogs } from "./matchLogDerivation";
 import { invalidateCachedQueries } from "../utils/queryCache";
+import { displayProfileName } from "../utils/profilePrivacy";
 import { invalidateTournamentOverview } from "./tournamentDirectorService";
 
 /**
@@ -42,6 +43,12 @@ export function invalidateAfterCorrection({ eventId, teamAId, teamBId }) {
     invalidateTournamentOverview(eventId);
   }
   invalidateCachedQueries("teams:matches");
+  // The database rewrote the match's score and status (recompute_match_from_log),
+  // so the cached match lists updateMatch used to clear must go too.
+  if (eventId) invalidateCachedQueries(`matches:event:${eventId}`);
+  invalidateCachedQueries("matches:open");
+  invalidateCachedQueries("matches:recent");
+  invalidateCachedQueries("matches:ids");
 }
 
 /**
@@ -82,11 +89,12 @@ export async function logMatchCorrection({ action, recordId, matchId, before, af
 }
 
 /**
- * Re-read the log, derive the score, and publish it to the match.
- *
- * Uses updateMatch (not realtimeService.updateScore, which the scorekeeper uses):
- * updateScore is a bare update() that invalidates no cached reads, so the corrected
- * score would keep showing stale everywhere it is cached.
+ * Re-read the log and derive the score. The published score is the database's
+ * own count (a trigger on match_logs runs recompute_match_from_log on every
+ * write), so a log edit needs no score write. This also asks the database to
+ * recount now (`reconcile_match_from_log`), which repairs a match whose stored
+ * score predates the trigger; a direct score write on a match with log rows is
+ * ignored by the database.
  */
 export async function recomputeAndPublishScore({ matchId, teamAId, teamBId, eventCodeById }) {
   if (!matchId) {
@@ -100,12 +108,15 @@ export async function recomputeAndPublishScore({ matchId, teamAId, teamBId, even
 
   const rows = await getMatchLogs(matchId);
   const derived = deriveMatchLogs(rows, { teamAId, teamBId, eventCodeById });
-  await updateMatch(matchId, { scoreA: derived.totals.a, scoreB: derived.totals.b });
+  const { error } = await supabase.rpc("reconcile_match_from_log", { p_match_id: matchId });
+  if (error) {
+    throw new Error(error.message || "The database could not recount this match.");
+  }
 
   return { rows, derived };
 }
 
-/** Shared tail: republish the score, then clear the caches a log edit affects. */
+/** Shared tail: recount the score, then clear the caches a log edit affects. */
 async function finaliseCorrection(context) {
   const result = await recomputeAndPublishScore(context);
   invalidateAfterCorrection(context);
@@ -163,7 +174,7 @@ const IMPORT_BATCH_SIZE = 100;
  * `mode` is "replace" (delete the match's existing log first) or "append"
  * (add the given rows beside it; the caller has already dropped duplicates).
  * Rows are plain match_logs insert objects from buildImportRows. Unlike
- * applyLogInsert, the score is republished and caches cleared once at the end,
+ * applyLogInsert, the score is recounted and caches cleared once at the end,
  * not per row.
  *
  * RLS refuses writes silently (success, zero rows), so both the delete and the
@@ -344,4 +355,47 @@ export function computeInsertTimestamp(anchorCreatedAt, nextCreatedAt, usedCreat
   }
 
   return new Date(candidate).toISOString();
+}
+
+/**
+ * Whether a match has a logged point (a score or callahan row). On such a
+ * match the score is the log's count, set by the database, and a direct score
+ * write is ignored, so the TD match form shows the score read-only. A match
+ * with no point logged was not tracked: its score is entered by hand. Null
+ * when it cannot be told.
+ */
+export async function matchHasLogRows(matchId) {
+  if (!matchId) return false;
+  const { count, error } = await supabase
+    .from("match_logs")
+    .select("id, event:match_events!inner(code)", { count: "exact", head: true })
+    .eq("match_id", matchId)
+    .in("event.code", ["score", "callahan"]);
+  if (error) return null;
+  return (count ?? 0) > 0;
+}
+
+/**
+ * Who logged each entry of a match: a Map of log id to a display name, from
+ * `match_logs.recorded_by` (whoever last created or changed the row; set by
+ * the database, docs/scorekeeper-roles.sql, and never editable). Empty before
+ * that SQL is applied, and for rows written without a signed-in user.
+ */
+export async function getMatchLogCredits(matchId) {
+  const credits = new Map();
+  if (!matchId) return credits;
+  const { data, error } = await supabase
+    .from("match_logs")
+    .select("id, recorded_by")
+    .eq("match_id", matchId);
+  if (error || !Array.isArray(data)) return credits;
+  const userIds = Array.from(new Set(data.map((row) => row.recorded_by).filter(Boolean)));
+  if (!userIds.length) return credits;
+  const { data: profiles } = await supabase.from("profiles").select("id, full_name").in("id", userIds);
+  const names = new Map((profiles || []).map((profile) => [profile.id, profile.full_name]));
+  data.forEach((row) => {
+    if (!row.recorded_by) return;
+    credits.set(row.id, displayProfileName({ fullName: names.get(row.recorded_by) || "" }, "Unknown user"));
+  });
+  return credits;
 }

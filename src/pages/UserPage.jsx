@@ -1,3 +1,4 @@
+import { getRoleExpiryDate, formatExpiryDate } from "../utils/roleExpiry";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -540,6 +541,9 @@ export default function UserPage() {
 
   const accessLevelGroups = useMemo(() => {
     const groups = new Map();
+    const pastByLabel = new Map();
+    const expiryByLabel = new Map();
+    const today = new Date().toISOString().slice(0, 10);
 
     // Event and team grants both group under their event; team grants carry
     // the team name so "Captain - Metanoia (M)" reads unambiguously.
@@ -556,6 +560,15 @@ export default function UserPage() {
         const roles = groups.get(eventLabel) || new Set();
         roles.add(roleLabel);
         groups.set(eventLabel, roles);
+        // A group is "past" only if every grant in it is for an event whose
+        // end date has gone by; an undated event is never treated as past.
+        const endDate = String(assignment?.eventEndDate || "").slice(0, 10);
+        const isPast = Boolean(endDate) && endDate < today;
+        pastByLabel.set(eventLabel, (pastByLabel.get(eventLabel) ?? true) && isPast);
+        const expiry = getRoleExpiryDate(getAssignmentRoleLabel(assignment), assignment?.eventEndDate);
+        if (expiry && (!expiryByLabel.get(eventLabel) || expiry > expiryByLabel.get(eventLabel))) {
+          expiryByLabel.set(eventLabel, expiry);
+        }
       });
     }
 
@@ -565,6 +578,8 @@ export default function UserPage() {
         .map(([topic, roleSet]) => ({
           topic,
           roles: Array.from(roleSet).sort(compareAlphabetical),
+          isPast: pastByLabel.get(topic) === true,
+          expiresOn: expiryByLabel.get(topic) || null,
         }));
     }
 
@@ -705,30 +720,59 @@ export default function UserPage() {
                           Admin
                         </span>
                       ) : null}
-                      {(entry.groups || [])
-                        .map((group) => ({
-                          ...group,
-                          roles: (group.roles || []).filter((role) => !isAdminRoleLabel(role)),
-                        }))
-                        .filter((group) => group.roles.length > 0)
-                        .map((group) => (
-                        <div key={`${entry.label}-${group.topic}`}>
-                          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-white">
-                            {group.topic}
-                          </p>
-                          <div className="flex flex-wrap justify-center gap-2">
-                            {group.roles.map((role) => (
-                              <Chip
-                                key={`${entry.label}-${group.topic}-${role}`}
-                                variant="ghost"
-                                className="border-white/40 bg-white/10 text-xs text-white"
-                              >
-                                {role}
-                              </Chip>
-                            ))}
+                      {(() => {
+                        const visibleGroups = (entry.groups || [])
+                          .map((group) => ({
+                            ...group,
+                            roles: (group.roles || []).filter((role) => !isAdminRoleLabel(role)),
+                          }))
+                          .filter((group) => group.roles.length > 0);
+                        const renderGroup = (group) => (
+                          <div key={`${entry.label}-${group.topic}`}>
+                            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-white">
+                              {group.topic}
+                            </p>
+                            <div className="flex flex-wrap justify-center gap-2">
+                              {group.roles.map((role) => (
+                                <Chip
+                                  key={`${entry.label}-${group.topic}-${role}`}
+                                  variant="ghost"
+                                  className="border-white/40 bg-white/10 text-xs text-white"
+                                >
+                                  {role}
+                                </Chip>
+                              ))}
+                            </div>
+                            {group.expiresOn ? (
+                              <p className="mt-1.5 text-xs text-white/80">
+                                {group.expiresOn < new Date() ? "Access ended" : "Access ends"}{" "}
+                                {formatExpiryDate(group.expiresOn)}
+                              </p>
+                            ) : null}
                           </div>
-                        </div>
-                      ))}
+                        );
+                        const currentGroups = visibleGroups.filter((group) => !group.isPast);
+                        const pastGroups = visibleGroups.filter((group) => group.isPast);
+                        return (
+                          <>
+                            {currentGroups.map(renderGroup)}
+                            {currentGroups.some((group) => group.expiresOn) ? (
+                              <p className="text-xs text-white/80">
+                                Event and team roles end automatically one month after the event ends
+                                (three months for tournament directors).
+                              </p>
+                            ) : null}
+                            {pastGroups.length > 0 ? (
+                              <details className="space-y-3">
+                                <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-white">
+                                  Past events ({pastGroups.length})
+                                </summary>
+                                <div className="mt-3 space-y-3">{pastGroups.map(renderGroup)}</div>
+                              </details>
+                            ) : null}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                 </Panel>

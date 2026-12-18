@@ -17,7 +17,12 @@ import {
   pruneStoredMatchRules,
   saveMatchRules,
 } from "../../services/matchRulesStore";
-import { describeError, describeQueuedWrite } from "../../utils/errorMessages";
+import {
+  describeError,
+  describeQueuedWrite,
+  isNotPrimaryScorekeeperError,
+  scoringRefusalReason,
+} from "../../utils/errorMessages";
 import { createQueueId } from "../../services/offlineQueue";
 import {
   deriveShortName,
@@ -51,6 +56,9 @@ import {
   getSecondaryTimerTone,
 } from "./secondaryTimerPhases";
 import { deriveGameClockFromLogs } from "./gameClock";
+import { applyLogRowChange, replayLogRowChanges } from "./matchLogLiveMerge";
+import { SCORING_ROLES, useMatchScoringRole } from "./useMatchScoringRole";
+import { deriveSecondaryTimer } from "./secondaryTimerFromLog";
 import { CAP_PHASES, deriveMatchCaps } from "./matchCaps";
 import {
   countTimeouts,
@@ -692,6 +700,13 @@ const [secondaryFlashActive, setSecondaryFlashActive] = useState(false);
 const [secondaryFlashPulse, setSecondaryFlashPulse] = useState(false);
 const [secondaryFlashRateMs, setSecondaryFlashRateMs] = useState(400);
 const [possessionTeam, setPossessionTeam] = useState(null);
+// The team the operator tapped while the log could not say who has the disc
+// ("Contested"). Used only while the replay returns no holder; the first entry
+// that settles possession (a score, turnover, block) takes over from it.
+const [assumedPossessionTeam, setAssumedPossessionTeam] = useState(null);
+const assumePossession = useCallback((teamKey) => {
+  setAssumedPossessionTeam(teamKey === "A" || teamKey === "B" ? teamKey : null);
+}, []);
 // Rule B (end zone decision): the gender line ("M" | "F") chosen for the point
 // in play. It is consumed by the next score and then cleared.
 const [pendingGenderLine, setPendingGenderLineState] = useState(null);
@@ -750,6 +765,7 @@ const [halftimeBreakActive, setHalftimeBreakActive] = useState(false);
   const loadMatchEventDefinitions = useCallback(async () => {
     try {
       const data = await backendRef.current.getMatchEventDefinitions();
+      eventDefinitionsByIdRef.current = new Map((data ?? []).map((entry) => [entry.id, entry]));
       setMatchEventOptions(data ?? []);
       setMatchEventsError(null);
       return data ?? [];
@@ -877,6 +893,14 @@ const currentMatchScoreRef = useRef({ a: 0, b: 0 });
 const pendingEntriesRef = useRef([]);
 const matchIdRef = useRef(null);
 const refreshMatchLogsRef = useRef(null);
+// The log rows the console last built its log from, and the changes that
+// arrived live since (numbered, so a read in flight can re-apply the ones it
+// may have missed). See applyLiveLogChange.
+const serverLogRowsRef = useRef({ matchId: null, rows: [] });
+const liveLogChangesRef = useRef({ seq: 0, changes: [] });
+const eventDefinitionsByIdRef = useRef(new Map());
+// The scoring role (useMatchScoringRole), readable from write paths.
+const scoringRoleRef = useRef(null);
 const secondaryResetRef = useRef(null);
 const secondaryResetTriggeredRef = useRef(false);
 const resumeHydrationRef = useRef(false);
@@ -1024,23 +1048,6 @@ const refreshPendingEntries = useCallback(async () => {
   }
 }, []);
 
-const queueScoreUpdate = useCallback(
-  async (matchId, nextScore) => {
-    if (!matchId || !nextScore) return;
-    try {
-      await backendRef.current.upsertScoreUpdate({
-        matchId,
-        scoreA: nextScore.a ?? 0,
-        scoreB: nextScore.b ?? 0,
-      }, { lastAttemptAt: Date.now() });
-      await refreshPendingEntries();
-    } catch (err) {
-      console.error("[ScoreKeeper] Failed to queue score update:", err);
-    }
-  },
-  [refreshPendingEntries]
-);
-
 useEffect(() => {
   void refreshPendingEntries();
 }, [refreshPendingEntries]);
@@ -1069,6 +1076,7 @@ const clearLocalMatchState = useCallback(() => {
     setTimeoutUsage({ ...DEFAULT_TIMEOUT_USAGE });
     setHalftimeTimeoutBaseline({ ...DEFAULT_TIMEOUT_USAGE });
     setPossessionTeam(null);
+    setAssumedPossessionTeam(null);
     setHalftimeTriggered(false);
     setHalftimeBreakActive(false);
     setHalftimeTriggerType("unknown");
@@ -1470,6 +1478,7 @@ useEffect(() => {
 useEffect(() => {
   if (!matchStarted) {
     setPossessionTeam(null);
+    setAssumedPossessionTeam(null);
   }
 }, [selectedMatchId, activeMatch?.id, matchStarted]);
 
@@ -1888,6 +1897,15 @@ const recordPendingEntry = useCallback(
       setConsoleError((prev) => prev || "Cannot log event: missing event type.");
       return;
     }
+    // A secondary scorekeeper corrects entries but never adds them: the
+    // controls are locked, and this catches the automatic entries (a timer
+    // running out) the console would otherwise write. The primary's device
+    // writes those, and they arrive here live.
+    if (scoringRoleRef.current?.canAddEntries === false) {
+      cleanupOptimisticLog(optimisticId);
+      console.info("[ScoreKeeper] Not the primary scorekeeper; entry not added:", eventTypeCode);
+      return;
+    }
 
     const createdAt = entry?.createdAt || new Date().toISOString();
     const normalizedEntry = {
@@ -1972,6 +1990,16 @@ const recordPendingEntry = useCallback(
           void refresh(matchId);
         }
       } catch (err) {
+        // Someone else is primary now (a takeover): the database will refuse
+        // this every time, so it is not queued. Learn who, and say so.
+        if (isNotPrimaryScorekeeperError(err)) {
+          cleanupOptimisticLog(optimisticId);
+          await backendRef.current.removeOfflineQueueItem(queueId);
+          await refreshPendingEntries();
+          setConsoleError(describeError(err, { action: `Save ${eventLabel}` }));
+          void scoringRoleRef.current?.join?.(matchId);
+          return;
+        }
         console.error("[ScoreKeeper] Failed to persist match log entry:", err);
         await queueForRetry();
         await backendRef.current.markOfflineQueueFailure(queueId);
@@ -2596,10 +2624,10 @@ const replaceSecondaryTimer = useCallback(
   // replay always agrees with what the operator just did.
   useEffect(() => {
     const holder = matchStarted
-      ? derivePossession(logs, { pullingTeamKey: matchStartingTeamKey })
+      ? derivePossession(logs, { pullingTeamKey: matchStartingTeamKey }) ?? assumedPossessionTeam
       : null;
     setPossessionTeam((prev) => (prev === holder ? prev : holder));
-  }, [logs, matchStarted, matchStartingTeamKey]);
+  }, [logs, matchStarted, matchStartingTeamKey, assumedPossessionTeam]);
 
   // Same for timeouts: the count is the log's `timeout_start` rows, so deleting
   // a timeout refunds it and a timeout logged on another device is counted. The
@@ -2926,19 +2954,46 @@ const replaceSecondaryTimer = useCallback(
 
   const processQueueAndRefresh = useCallback(async () => {
     let shouldRefreshLogs = false;
+    const refused = { not_primary: 0, match_closed: 0 };
     const result = await backendRef.current.processOfflineQueue({
       onItemSuccess: (item) => {
         if (item.kind === "match_log" && item.payload.matchId === matchLogMatchId) {
           shouldRefreshLogs = true;
         }
       },
+      // Queued entries the database refused for good (made after someone took
+      // over, or arriving after the match was closed out): the queue drops
+      // them, so take them out of the log too. Entries made before a takeover
+      // are accepted and arrive like any other.
+      onItemError: (item, error) => {
+        const reason = scoringRefusalReason(error);
+        if (item.kind !== "match_log" || !reason) return;
+        refused[reason] += 1;
+        cleanupOptimisticLog(item.payload?.optimisticId);
+        if (item.payload?.matchId === matchLogMatchId) {
+          shouldRefreshLogs = true;
+        }
+      },
     });
+    const refusedMessages = [];
+    const entries = (count) => `${count} ${count === 1 ? "entry was" : "entries were"} not saved`;
+    if (refused.match_closed > 0) {
+      refusedMessages.push(`${entries(refused.match_closed)}: the match had already been closed out.`);
+    }
+    if (refused.not_primary > 0) {
+      refusedMessages.push(
+        `${entries(refused.not_primary)}: they were made after another scorekeeper took over. Check the log with them.`
+      );
+    }
+    if (refusedMessages.length > 0) {
+      setConsoleError(refusedMessages.join(" "));
+    }
     if (shouldRefreshLogs && refreshMatchLogsRef.current) {
       void refreshMatchLogsRef.current(matchLogMatchId);
     }
     await refreshPendingEntries();
     return result;
-  }, [matchLogMatchId, refreshPendingEntries]);
+  }, [matchLogMatchId, refreshPendingEntries, cleanupOptimisticLog]);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -3022,9 +3077,112 @@ const replaceSecondaryTimer = useCallback(
     [rosterNameLookup, teamAId, teamBId, getAbbaLineCode]
   );
 
+  // Builds the log, score and clock from the match's log rows. Used by a full
+  // read (refreshMatchLogs) and by a change another device made arriving live
+  // (applyLiveLogChange), so both put the console in exactly the same state.
+  const applyLogRows = useCallback(
+    (targetMatchId, rows) => {
+      const derived = deriveLogsFromRows(rows);
+      const serverOptimisticIds = new Set(
+        derived.logs
+          .map((log) => log.optimisticId)
+          .filter((id) => typeof id === "string" && id.length > 0)
+      );
+      // Merged against the ref rather than the updater's `prev`, and published
+      // to the ref before setLogs, so a guard running immediately after this
+      // refresh (the delete path does exactly that) sees the merged result.
+      const optimistic = logsRef.current.filter(
+        (entry) =>
+          entry.isOptimistic &&
+          (!entry.optimisticId || !serverOptimisticIds.has(entry.optimisticId))
+      );
+      const merged = [...derived.logs];
+      optimistic.forEach((entry) => {
+        const exists = merged.some(
+          (log) =>
+            (entry.optimisticId &&
+              log.optimisticId &&
+              log.optimisticId === entry.optimisticId) ||
+            log.id === entry.id ||
+            (log.eventCode === entry.eventCode &&
+              log.team === entry.team &&
+              log.timestamp === entry.timestamp)
+        );
+        if (!exists) {
+          merged.push(entry);
+        }
+      });
+      // A halftime_end this device logged that the database turned down (the
+      // break was already closed there) is never echoed back, so it would sit
+      // in the log as a second end forever. Drop any local end that closes no
+      // open halftime. Server rows are never dropped.
+      const redundantEnds = findRedundantLocalHalftimeEnds(merged);
+      setLogsAndRef(
+        redundantEnds.size ? merged.filter((entry) => !redundantEnds.has(entry)) : merged,
+      );
+
+      const queuedScores = countQueuedScores(targetMatchId, serverOptimisticIds);
+      // An empty log means 0-0, including after the last point is deleted. Untracked
+      // matches that hold a real score in the columns are not reachable here: the
+      // match picker requests includeFinished: false and keeps only
+      // SETUP_MATCH_STATUSES, so finished/completed matches never load into the
+      // console and there is nothing to preserve a published score for.
+      const totals = {
+        a: derived.totals.a + queuedScores.a,
+        b: derived.totals.b + queuedScores.b,
+      };
+      setScore(totals);
+
+      // The log is the whole record of the game clock (there is no pause button:
+      // it only stops for logged stoppages), so re-derive it on every refresh.
+      // `merged` rather than `derived.logs`, so a stoppage still in the offline
+      // queue counts. Skipped while a stoppage write has not reached the log yet,
+      // when the local clock is the more recent truth.
+      if (!resumeHydrationRef.current && stoppageLogInFlightRef.current === 0) {
+        const clock = deriveGameClockFromLogs(
+          merged,
+          (rules.matchDuration || DEFAULT_DURATION) * 60
+        );
+        if (clock.started) {
+          const matchStatus = String(
+            (activeMatch?.status || selectedMatch?.status || "").toLowerCase()
+          );
+          const isFinished = matchStatus === "finished" || matchStatus === "completed";
+          // Respect the overtime ceiling the tick enforces, or every refresh
+          // would restart a clock the tick has just stopped there.
+          const overtimeMax = format.flags.overtime?.maxSeconds;
+          const floorSeconds = Number.isFinite(overtimeMax) ? -Math.abs(overtimeMax) : null;
+          const atFloor = floorSeconds !== null && clock.remainingSeconds <= floorSeconds;
+          commitPrimaryTimerState(
+            atFloor ? floorSeconds : clock.remainingSeconds,
+            clock.running && !isFinished && !atFloor
+          );
+          stoppageActiveRef.current = clock.stoppageOpen;
+          setStoppageActive(clock.stoppageOpen);
+          // The timer label follows the cap phase (label effect); setting it
+          // here made it flash "Game time" on every refresh during overtime.
+          setMatchStarted(true);
+        }
+      }
+
+      return totals;
+    },
+    [
+      deriveLogsFromRows,
+      activeMatch?.status,
+      selectedMatch?.status,
+      rules.matchDuration,
+      countQueuedScores,
+      commitPrimaryTimerState,
+      setLogsAndRef,
+      format.flags.overtime,
+    ]
+  );
+
   const refreshMatchLogs = useCallback(
-    async (targetMatchId = matchLogMatchId) => {
+    async (targetMatchId = matchLogMatchId, options = {}) => {
       if (!targetMatchId) {
+        serverLogRowsRef.current = { matchId: null, rows: [] };
         logsRef.current = [];
         setLogs([]);
         return null;
@@ -3037,118 +3195,151 @@ const replaceSecondaryTimer = useCallback(
       if (!teamAId || !teamBId) {
         return null;
       }
-      setLogsLoading(true);
+      // A background re-read (`quiet`) neither shows "Syncing logs..." over the
+      // log nor shows its failure: on a poor signal it would otherwise flash
+      // both every few minutes.
+      const quiet = Boolean(options.quiet);
+      if (!quiet) setLogsLoading(true);
       try {
-        const rows = await backendRef.current.getMatchLogs(targetMatchId);
-        const derived = deriveLogsFromRows(rows);
-        const serverOptimisticIds = new Set(
-          derived.logs
-            .map((log) => log.optimisticId)
-            .filter((id) => typeof id === "string" && id.length > 0)
-        );
-        // Merged against the ref rather than the updater's `prev`, and published
-        // to the ref before setLogs, so a guard running immediately after this
-        // refresh (the delete path does exactly that) sees the merged result.
-        const optimistic = logsRef.current.filter(
-          (entry) =>
-            entry.isOptimistic &&
-            (!entry.optimisticId || !serverOptimisticIds.has(entry.optimisticId))
-        );
-        const merged = [...derived.logs];
-        optimistic.forEach((entry) => {
-          const exists = merged.some(
-            (log) =>
-              (entry.optimisticId &&
-                log.optimisticId &&
-                log.optimisticId === entry.optimisticId) ||
-              log.id === entry.id ||
-              (log.eventCode === entry.eventCode &&
-                log.team === entry.team &&
-                log.timestamp === entry.timestamp)
-          );
-          if (!exists) {
-            merged.push(entry);
-          }
+        const sinceSeq = liveLogChangesRef.current.seq;
+        const fetched = await backendRef.current.getMatchLogs(targetMatchId);
+        // Changes that arrived live while this read was in flight may not be in
+        // it; apply them again on top so they are not lost until the next read.
+        const rows = replayLogRowChanges(fetched, liveLogChangesRef.current.changes, {
+          matchId: targetMatchId,
+          sinceSeq,
+          eventById: eventDefinitionsByIdRef.current,
         });
-        // A halftime_end this device logged that the database turned down (the
-        // break was already closed there) is never echoed back, so it would sit
-        // in the log as a second end forever. Drop any local end that closes no
-        // open halftime. Server rows are never dropped.
-        const redundantEnds = findRedundantLocalHalftimeEnds(merged);
-        setLogsAndRef(
-          redundantEnds.size ? merged.filter((entry) => !redundantEnds.has(entry)) : merged,
-        );
-
-        const queuedScores = countQueuedScores(targetMatchId, serverOptimisticIds);
-        // An empty log means 0-0, including after the last point is deleted. Untracked
-        // matches that hold a real score in the columns are not reachable here: the
-        // match picker requests includeFinished: false and keeps only
-        // SETUP_MATCH_STATUSES, so finished/completed matches never load into the
-        // console and there is nothing to preserve a published score for.
-        const totals = {
-          a: derived.totals.a + queuedScores.a,
-          b: derived.totals.b + queuedScores.b,
-        };
-        setScore(totals);
-
-        // The log is the whole record of the game clock (there is no pause button:
-        // it only stops for logged stoppages), so re-derive it on every refresh.
-        // `merged` rather than `derived.logs`, so a stoppage still in the offline
-        // queue counts. Skipped while a stoppage write has not reached the log yet,
-        // when the local clock is the more recent truth.
-        if (!resumeHydrationRef.current && stoppageLogInFlightRef.current === 0) {
-          const clock = deriveGameClockFromLogs(
-            merged,
-            (rules.matchDuration || DEFAULT_DURATION) * 60
-          );
-          if (clock.started) {
-            const matchStatus = String(
-              (activeMatch?.status || selectedMatch?.status || "").toLowerCase()
-            );
-            const isFinished = matchStatus === "finished" || matchStatus === "completed";
-            // Respect the overtime ceiling the tick enforces, or every refresh
-            // would restart a clock the tick has just stopped there.
-            const overtimeMax = format.flags.overtime?.maxSeconds;
-            const floorSeconds = Number.isFinite(overtimeMax) ? -Math.abs(overtimeMax) : null;
-            const atFloor = floorSeconds !== null && clock.remainingSeconds <= floorSeconds;
-            commitPrimaryTimerState(
-              atFloor ? floorSeconds : clock.remainingSeconds,
-              clock.running && !isFinished && !atFloor
-            );
-            stoppageActiveRef.current = clock.stoppageOpen;
-            setStoppageActive(clock.stoppageOpen);
-            // The timer label follows the cap phase (label effect); setting it
-            // here made it flash "Game time" on every refresh during overtime.
-            setMatchStarted(true);
-          }
-        }
-
-        return totals;
+        serverLogRowsRef.current = { matchId: targetMatchId, rows };
+        return applyLogRows(targetMatchId, rows);
       } catch (err) {
-        setConsoleError(describeError(err, { action: "Load match log" }));
+        if (quiet) {
+          console.warn("[ScoreKeeper] Background log refresh failed:", err);
+        } else {
+          setConsoleError(describeError(err, { action: "Load match log" }));
+        }
         return null;
       } finally {
-        setLogsLoading(false);
+        if (!quiet) setLogsLoading(false);
       }
     },
-    [
-      deriveLogsFromRows,
-      matchLogMatchId,
-      activeMatch?.status,
-      selectedMatch?.status,
-      rules.matchDuration,
-      countQueuedScores,
-      commitPrimaryTimerState,
-      setLogsAndRef,
-      teamAId,
-      teamBId,
-      format.flags.overtime,
-    ]
+    [matchLogMatchId, teamAId, teamBId, applyLogRows]
   );
 
   useEffect(() => {
     refreshMatchLogsRef.current = refreshMatchLogs;
   }, [refreshMatchLogs]);
+
+  // A log row another device (or this one) added, changed or deleted, arriving
+  // live. Applied to the rows of the last read and built exactly like a read,
+  // so nothing is re-read; a change it cannot apply (an event type not loaded
+  // here) falls back to a full read.
+  const applyLiveLogChange = useCallback(
+    (change) => {
+      const history = liveLogChangesRef.current;
+      history.seq += 1;
+      history.changes.push({ ...change, seq: history.seq });
+      if (history.changes.length > 200) {
+        history.changes.splice(0, history.changes.length - 200);
+      }
+      const current = serverLogRowsRef.current;
+      if (!current.matchId || current.matchId !== matchLogMatchId) return;
+      if (change.type === "upsert" && change.row?.match_id !== current.matchId) return;
+      if (!teamAId || !teamBId) return;
+      const next = applyLogRowChange(current.rows, change, eventDefinitionsByIdRef.current);
+      if (next === null) {
+        void refreshMatchLogsRef.current?.(current.matchId, { quiet: true });
+        return;
+      }
+      if (next === current.rows) return;
+      serverLogRowsRef.current = { matchId: current.matchId, rows: next };
+      applyLogRows(current.matchId, next);
+    },
+    [matchLogMatchId, teamAId, teamBId, applyLogRows]
+  );
+
+  // Before initialising: does someone else already own the selected match?
+  // Read without joining, for the notice above the initialise button.
+  const [setupScoringRole, setSetupScoringRole] = useState(null);
+  const sessionUserId = session?.user?.id ?? null;
+  useEffect(() => {
+    const backend = backendRef.current;
+    if (!selectedMatchId || !sessionUserId || backend.local || !backend.getMatchScoringRole) {
+      setSetupScoringRole(null);
+      return undefined;
+    }
+    let cancelled = false;
+    backend
+      .getMatchScoringRole(selectedMatchId)
+      .then((result) => {
+        if (!cancelled) setSetupScoringRole({ matchId: selectedMatchId, ...result });
+      })
+      .catch(() => {
+        if (!cancelled) setSetupScoringRole(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedMatchId, sessionUserId]);
+
+  const resyncMatchLogs = useCallback(() => {
+    if (!matchLogMatchId) return;
+    void refreshMatchLogsRef.current?.(matchLogMatchId, { quiet: true });
+  }, [matchLogMatchId]);
+
+  // Who is primary on this match, and the live channel (useMatchScoringRole).
+  const scoring = useMatchScoringRole({
+    backend: backendRef.current,
+    matchId: activeMatch?.id || null,
+    userId: session?.user?.id ?? null,
+    onLogChange: applyLiveLogChange,
+    onResync: resyncMatchLogs,
+  });
+  useEffect(() => {
+    scoringRoleRef.current = scoring;
+  }, [scoring]);
+
+  // A console that is not the primary's (a secondary, or staff watching
+  // someone else's match) sees the primary's countdowns only as log rows, so
+  // its countdown panel is rebuilt from the log (secondaryTimerFromLog.js)
+  // whenever an entry starts, changes or stops one. The primary's console is
+  // untouched: its countdowns stay driven by its own taps.
+  const followsLogTimers =
+    scoring.role === SCORING_ROLES.SECONDARY || scoring.role === SCORING_ROLES.STAFF;
+  const appliedLogTimerKeyRef = useRef(null);
+  useEffect(() => {
+    if (!followsLogTimers || !consoleReady) {
+      appliedLogTimerKeyRef.current = null;
+      return;
+    }
+    const derived = deriveSecondaryTimer(logs, rules, {
+      teamNames: { A: displayTeamA, B: displayTeamB },
+    });
+    if (appliedLogTimerKeyRef.current === derived.key) return;
+    appliedLogTimerKeyRef.current = derived.key;
+    commitSecondaryTimerState(derived.remainingSeconds, derived.running);
+    setSecondaryTotalSeconds(
+      derived.totalSeconds || rules.timeoutSeconds || DEFAULT_TIMEOUT_SECONDS
+    );
+    setSecondaryLabel(derived.label);
+    setSecondaryKind(derived.kind);
+    setSecondaryFlashActive(false);
+    setSecondaryFlashPulse(false);
+  }, [followsLogTimers, consoleReady, logs, rules, displayTeamA, displayTeamB, commitSecondaryTimerState]);
+
+  // Once the match is open, the live role (it follows a takeover) wins over
+  // the read taken when the match was picked.
+  const setupScoringNotice = (() => {
+    const live = scoring.supported && activeMatch?.id === selectedMatchId ? scoring : null;
+    const role = live
+      ? { supported: true, matchId: selectedMatchId, primaryId: live.primaryId, isStaff: live.role === "staff" }
+      : setupScoringRole;
+    if (!role?.supported || role.matchId !== selectedMatchId) return null;
+    if (!role.primaryId || role.primaryId === sessionUserId) return null;
+    return role.isStaff
+      ? "Match has been initialised. You will enter as tournament staff: you can log and correct entries, but you will not be the primary scorekeeper."
+      : "Match has been initialised. You will enter as a non-primary scorekeeper with only editing privileges.";
+  })();
 
   // user-interaction handlers moved to useScoreKeeperActions
 
@@ -3435,6 +3626,10 @@ const replaceSecondaryTimer = useCallback(
     capabilities,
     // The data source, for the action hook (scorekeeperBackend.js).
     backend: backendRef.current,
+    // Primary / secondary scorekeeper on this match (useMatchScoringRole).
+    scoring,
+    // Shown above the initialise button when someone else owns the match.
+    setupScoringNotice,
     // Called once a match end is saved, instead of moving on to spirit scores
     // or the menu (the scrimmage console shows its report).
     afterMatchEnd: options.afterMatchEnd || null,
@@ -3446,6 +3641,7 @@ const replaceSecondaryTimer = useCallback(
     setTimeoutUsage,
     possessionTeam,
     setPossessionTeam,
+    assumePossession,
     halftimeTriggered,
     setHalftimeTriggered,
     halftimeBreakActive,
@@ -3508,7 +3704,6 @@ const replaceSecondaryTimer = useCallback(
     commitSecondaryTimerState,
     buildSessionSnapshot,
     recordPendingEntry,
-    queueScoreUpdate,
     startSecondaryTimer,
     startTrackedSecondaryTimer,
     describeEvent,

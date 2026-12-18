@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { MATCHES_PATH, matchPath } from "../utils/links";
+import { MATCHES_PATH, matchPath, playerPath } from "../utils/links";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
 import { MATCH_LOG_EVENT_CODES, getMatchLogs } from "../services/matchLogService";
 import { getMatchById, getMatchesByEvent } from "../services/matchService";
 import { getEventsList } from "../services/leagueService";
 import { getSpiritScoresForMatches } from "../services/teamService";
+import { MVP_CATEGORY_ORDER, getMatchMvps } from "../services/matchMvpService";
+import { formatPlayerLabel } from "../utils/playerList";
 import { MatchMediaButton } from "../components/MatchMediaButton";
 import { getMatchMediaDetails } from "../utils/matchMedia";
 import { supabase } from "../services/supabaseClient";
@@ -262,6 +264,8 @@ export default function MatchesPage() {
   const [spiritScores, setSpiritScores] = useState([]);
   const [spiritLoading, setSpiritLoading] = useState(false);
   const [spiritError, setSpiritError] = useState(null);
+  // MVPs each team named for its opponent; a Map keyed `${matchId}:${teamId}`.
+  const [matchMvps, setMatchMvps] = useState(() => new Map());
 
   useEffect(() => {
     let ignore = false;
@@ -460,6 +464,21 @@ export default function MatchesPage() {
   }, [selectedMatchId]);
 
   useEffect(() => {
+    setMatchMvps(new Map());
+    if (!selectedMatchId) return undefined;
+    let ignore = false;
+    // A failure only hides the section; the rest of the page is unaffected.
+    getMatchMvps([selectedMatchId])
+      .then((byKey) => {
+        if (!ignore) setMatchMvps(byKey);
+      })
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, [selectedMatchId]);
+
+  useEffect(() => {
     if (!selectedMatchId || !isMatchLive(selectedMatch?.status)) return undefined;
     let isActive = true;
     let refreshTimeout = null;
@@ -549,6 +568,12 @@ export default function MatchesPage() {
   const spiritReport = useMemo(
     () => buildSpiritReport(spiritScores, selectedMatch),
     [spiritScores, selectedMatch],
+  );
+  // One card per team that has a spirit score or an MVP: the chart, then the
+  // MVPs that team received.
+  const spiritCards = useMemo(
+    () => buildSpiritCards(spiritReport, selectedMatch, matchMvps),
+    [spiritReport, selectedMatch, matchMvps],
   );
   const matchPlaceholder = getMatchPlaceholderCopy(selectedMatch);
   const currentEventGroups = useMemo(() => groupCurrentEvents(currentEvents), [currentEvents]);
@@ -808,25 +833,27 @@ export default function MatchesPage() {
                 match={selectedMatch}
                 derived={derived}
                 spiritSection={
-                    spiritReport?.entries?.length ? (
+                  spiritCards.length ? (
                   <section className="sc-card-base space-y-2 px-4 py-2 sm:px-6">
                     <div className="flex flex-wrap items-baseline gap-2">
                       <h2 className="text-lg font-semibold text-ink">Spirit score report</h2>
-                      {spiritReport.totalLabel && (
-                        <span className="text-sm text-ink-muted">
-                          {spiritReport.totalLabel}
-                        </span>
-                      )}
+                      <span className="text-sm text-ink-muted">
+                        {spiritReport?.entries?.length
+                          ? spiritReport.totalLabel
+                          : "MVPs each team received from its opponent"}
+                      </span>
                     </div>
                     {/* The radar is square and scales with its card, so each card
                         is capped at 40rem; side by side when they fit, centred. */}
                     <div className="grid justify-center gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),40rem))]">
-                      {spiritReport.entries.map((entry) => (
+                      {spiritCards.map((card) => (
                         <SpiritRadarCard
-                          key={entry.teamId}
-                          title={entry.teamName}
-                          data={entry}
-                          tone={entry.tone}
+                          key={card.teamId}
+                          title={card.teamName}
+                          data={card.spirit}
+                          tone={card.tone}
+                          mvps={card.mvps}
+                          eventId={selectedMatch?.event_id}
                         />
                       ))}
                     </div>
@@ -1871,7 +1898,27 @@ function buildSpiritReport(scores, match) {
   };
 }
 
-function SpiritRadarCard({ title, data, tone }) {
+const MVP_SHORT_LABELS = { male: "Male", female: "Female", spirit: "Spirit" };
+
+function buildSpiritCards(spiritReport, match, mvpsByKey) {
+  if (!match?.id) return [];
+  const entryByTeam = new Map((spiritReport?.entries || []).map((entry) => [entry.teamId, entry]));
+  return [
+    { team: match.team_a, fallback: "Team A", tone: "teamA" },
+    { team: match.team_b, fallback: "Team B", tone: "teamB" },
+  ]
+    .map(({ team, fallback, tone }) => {
+      if (!team?.id) return null;
+      const awards = mvpsByKey?.get(`${match.id}:${team.id}`) || {};
+      const mvps = MVP_CATEGORY_ORDER.map((category) => awards[category]).filter((row) => row?.player);
+      const spirit = entryByTeam.get(team.id) || null;
+      if (!spirit && !mvps.length) return null;
+      return { teamId: team.id, teamName: team.name || fallback, tone, spirit, mvps };
+    })
+    .filter(Boolean);
+}
+
+function SpiritRadarCard({ title, data, tone, mvps = [], eventId = null }) {
   const totalLabel =
     Number.isFinite(data?.total) && Number.isFinite(data?.maxTotal)
       ? Math.round(data.total).toString()
@@ -1880,7 +1927,11 @@ function SpiritRadarCard({ title, data, tone }) {
   return (
     <div className="rounded-2xl bg-white px-2 py-1">
       <div className="mt-0">
-        <SpiritRadarChart values={data.values} tone={tone} title={title} totalLabel={totalLabel} />
+        {data ? (
+          <SpiritRadarChart values={data.values} tone={tone} title={title} totalLabel={totalLabel} />
+        ) : (
+          <p className="px-1 pt-2 text-base font-semibold text-slate-800">{title}</p>
+        )}
         {data?.notes?.length ? (
           <div className="mt-2 border-t border-slate-200 px-1 py-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Notes</p>
@@ -1888,6 +1939,25 @@ function SpiritRadarCard({ title, data, tone }) {
               {data.notes.map((note, index) => (
                 <p key={`${title}-note-${index}`} className="leading-relaxed">
                   {note}
+                </p>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {mvps.length ? (
+          <div className="mt-2 border-t border-slate-200 px-1 py-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">MVPs</p>
+            <div className="mt-2 space-y-1 text-sm text-slate-800">
+              {mvps.map((row) => (
+                <p key={row.category}>
+                  {/* The heading says MVPs, so only the category is named; the
+                      single per-team MVP needs no label at all. */}
+                  {MVP_SHORT_LABELS[row.category] ? (
+                    <span className="text-slate-500">{MVP_SHORT_LABELS[row.category]}: </span>
+                  ) : null}
+                  <Link to={playerPath(row.player.id, { eventId })} className="sc-link-underlined">
+                    {formatPlayerLabel(row.player)}
+                  </Link>
                 </p>
               ))}
             </div>

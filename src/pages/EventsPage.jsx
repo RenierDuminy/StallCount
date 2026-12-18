@@ -53,7 +53,7 @@ const normalizeEventStatusTab = (value) => {
 
 // The selected event is kept in the address by its slug: `/events?status=past&event=<slug>`.
 // Old links carry `?eventId=<uuid>` (before 2026-11-20); they still select the
-// event and the address is rewritten to the slug form. Retire after 2027-05-20.
+// event and the address is rewritten to the slug form. Retire after 2027-01-20.
 const findEventIdByParam = (events, slug, legacyId) => {
   if (legacyId) return events.some((evt) => evt.id === legacyId) ? legacyId : null;
   if (!slug) return null;

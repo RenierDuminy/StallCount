@@ -47,7 +47,7 @@ export default function MatchCorrectionsPage() {
   return (
     <div className="td-page min-h-screen bg-light-page text-[var(--sc-surface-light-ink)]">
       <SectionShell as="header" className="py-4 lg:px-6!">
-        <Card variant="light" className="space-y-3 p-4 shadow-xl shadow-[rgba(8,25,21,0.08)]">
+        <Card variant="light" className="space-y-3 p-4">
           <SectionHeader
             title="Match corrections"
             description="Fix mistakes in the point-by-point record after a match has been played."

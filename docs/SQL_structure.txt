@@ -228,6 +228,22 @@ CREATE TABLE public.match_logs (
   CONSTRAINT match_logs_secondary_actor_id_fkey FOREIGN KEY (secondary_actor_id) REFERENCES player(id),
   CONSTRAINT match_logs_team_id_fkey FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE SET NULL
 );
+CREATE TABLE public.match_mvps (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  match_id uuid NOT NULL,
+  team_id uuid NOT NULL,
+  player_id uuid NOT NULL,
+  category text NOT NULL,
+  submitted_by uuid,
+  submitted_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT match_mvps_pkey PRIMARY KEY (id),
+  CONSTRAINT match_mvps_category_check CHECK ((category = ANY (ARRAY['open'::text, 'male'::text, 'female'::text, 'spirit'::text]))),
+  CONSTRAINT match_mvps_one_per_category UNIQUE (match_id, team_id, category),
+  CONSTRAINT match_mvps_match_id_fkey FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
+  CONSTRAINT match_mvps_team_id_fkey FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
+  CONSTRAINT match_mvps_player_id_fkey FOREIGN KEY (player_id) REFERENCES player(id) ON DELETE CASCADE,
+  CONSTRAINT match_mvps_submitted_by_fkey FOREIGN KEY (submitted_by) REFERENCES auth.users(id) ON DELETE SET NULL
+);
 CREATE TABLE public.match_status (
   code text NOT NULL,
   CONSTRAINT match_status_pkey PRIMARY KEY (code)

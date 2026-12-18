@@ -1,6 +1,8 @@
 import { createMatchLogEntry, type MatchLogInput } from "./matchLogService";
-import { updateScore } from "./realtimeService";
 
+// A score write, from app versions before 2026-12-15. The score is now derived
+// in the database from match_logs, so nothing queues these any more; one left
+// on a device is dropped unread (replaying it could only put an old score back).
 export type ScoreUpdatePayload = {
   matchId: string;
   scoreA: number;
@@ -230,55 +232,6 @@ export async function enqueueMatchLogEntry(
   return item;
 }
 
-export async function upsertScoreUpdate(
-  payload: ScoreUpdatePayload,
-  options: { id?: string; attempts?: number; lastAttemptAt?: number; createdAt?: number } = {},
-) {
-  const nextItem: OfflineQueueItem = {
-    id: options.id || createQueueId("score-update"),
-    kind: "score_update",
-    payload,
-    createdAt: Number.isFinite(options.createdAt) ? options.createdAt : Date.now(),
-    attempts: Number.isFinite(options.attempts) ? Math.max(0, options.attempts) : 0,
-    lastAttemptAt: Number.isFinite(options.lastAttemptAt)
-      ? options.lastAttemptAt
-      : undefined,
-  };
-
-  const backendToUse = await ensureBackend();
-  if (backendToUse === "idb") {
-    // Only touch this match's superseded score_update rows. Clearing and rewriting
-    // the whole store would drop any match_log queued concurrently by another write.
-    await withStore("readwrite", async (store) => {
-      const existing = await createRequestPromise<OfflineQueueItem[]>(store.getAll());
-      for (const item of existing || []) {
-        if (
-          item.kind === "score_update" &&
-          item.payload.matchId === payload.matchId &&
-          item.id !== nextItem.id
-        ) {
-          await createRequestPromise(store.delete(item.id));
-        }
-      }
-      await createRequestPromise(store.put(nextItem));
-      return undefined;
-    });
-    return nextItem;
-  }
-
-  const remaining = readLocalQueue().filter(
-    (item) =>
-      !(
-        item.kind === "score_update" &&
-        item.payload.matchId === payload.matchId &&
-        item.id !== nextItem.id
-      ) && item.id !== nextItem.id,
-  );
-  remaining.push(nextItem);
-  writeLocalQueue(remaining);
-  return nextItem;
-}
-
 // After this many consecutive failures an item is treated as permanently
 // undeliverable (bad FK, RLS denial) and dropped, so it stops being retried
 // forever and stops showing as unsynced work in the console.
@@ -319,6 +272,12 @@ export async function processOfflineQueue(options: {
     const items = await listOfflineQueue();
     const now = Date.now();
     for (const item of items) {
+      if (item.kind === "score_update") {
+        await removeOfflineQueueItem(item.id);
+        dropped += 1;
+        options.onItemDropped?.(item);
+        continue;
+      }
       if (isExhausted(item)) {
         await removeOfflineQueueItem(item.id);
         dropped += 1;
@@ -336,13 +295,24 @@ export async function processOfflineQueue(options: {
       try {
         if (item.kind === "match_log") {
           await createMatchLogEntry(item.payload);
-        } else if (item.kind === "score_update") {
-          await updateScore(item.payload.matchId, item.payload.scoreA, item.payload.scoreB);
         }
         await removeOfflineQueueItem(item.id);
         succeeded += 1;
         options.onItemSuccess?.(item);
       } catch (error) {
+        // Refused for good (docs/scorekeeper-roles.sql): made after someone
+        // else took over scoring, or the match was closed out before it
+        // arrived. Entries made before a takeover are accepted, so they never
+        // land here. Drop it now rather than retrying it for minutes; the
+        // console says so.
+        const hint = String((error as { hint?: unknown })?.hint || "");
+        if (hint === "not_primary_scorekeeper" || hint === "match_closed") {
+          await removeOfflineQueueItem(item.id);
+          dropped += 1;
+          options.onItemError?.(item, error);
+          options.onItemDropped?.(item);
+          continue;
+        }
         failed += 1;
         await markOfflineQueueFailure(item.id);
         options.onItemError?.(item, error);

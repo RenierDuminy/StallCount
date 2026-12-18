@@ -108,7 +108,7 @@ export function useEventSectionRoute(section) {
 }
 
 /**
- * Redirect for the URLs moved on 2026-11-13 (retire after 2027-05-13):
+ * Redirect for the URLs moved on 2026-11-13 (retire after 2027-01-13):
  * `/event-spirit?eventId=`, `/event-rules?eventId=`, `/event-rosters?eventId=`
  * -> `/events/<slug>/<section>`, keeping any other query parameter (e.g.
  * `divisionId`). Without an `eventId`: the events list. Returns the element.

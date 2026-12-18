@@ -28,6 +28,18 @@ export function comparePlayersByName(a, b) {
   return jerseyA - jerseyB;
 }
 
+/**
+ * Rosters with roles: captain first, then spirit captain, then everyone else,
+ * each group alphabetical. Reads `isCaptain` / `isSpiritCaptain` (or the
+ * database's `is_captain` / `is_spirit_captain`).
+ */
+export function comparePlayersCaptainFirst(a, b) {
+  const rank = (player) =>
+    player?.isCaptain || player?.is_captain ? 0 : player?.isSpiritCaptain || player?.is_spirit_captain ? 1 : 2;
+  const byRole = rank(a) - rank(b);
+  return byRole !== 0 ? byRole : comparePlayersByName(a, b);
+}
+
 /** A sorted copy; the input is not changed. */
 export function sortPlayersByName(list = []) {
   return [...(list || [])].sort(comparePlayersByName);

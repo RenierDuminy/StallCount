@@ -1,9 +1,10 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { MATCH_LOG_EVENT_CODES } from "../../services/matchLogService";
 import { CALAHAN_ASSIST_VALUE, SCORE_NA_PLAYER_VALUE } from "./scorekeeperConstants";
 import { formatClock, formatMatchLabel } from "./scorekeeperUtils";
 import { resolveScorekeeperFormat } from "./scorekeeperFormats";
+import { sortPlayersByName } from "../../utils/playerList";
 
 const SIMPLE_EVENT_DELETE_ONLY_CODES = new Set([
   MATCH_LOG_EVENT_CODES.HALFTIME_START,
@@ -122,6 +123,7 @@ export function ScorekeeperPopups({
     // and match pickers, and the submit button carries its own label.
     scrimmageFields = null,
     submitLabel = null,
+    scoringNotice = null,
     showAdminLink = true,
   } = setup;
   // The format arrives as an explicit prop. The legacy popup inferred it by
@@ -160,7 +162,6 @@ export function ScorekeeperPopups({
     activeActorOptions = [],
     actorId: possessionActorId,
     onActorSelect: onPossessionActorSelect,
-    renderPlayerGridLabel: renderPossessionPlayerLabel,
     editRef: possessionEditRef,
     onOpenDelete: onPossessionDeleteOpen,
   } = possession;
@@ -211,7 +212,6 @@ export function ScorekeeperPopups({
     form: scoreForm = {},
     setForm: setScoreForm,
     rosterOptions = [],
-    renderPlayerGridLabel: renderScorePlayerLabel,
     displayTeamA: scoreDisplayTeamA,
     displayTeamB: scoreDisplayTeamB,
     isRuleB: scoreIsRuleB = false,
@@ -584,6 +584,14 @@ export function ScorekeeperPopups({
               }}
               onDiscard={onDiscard}
             />
+            {scoringNotice && (
+              <p
+                role="note"
+                className="rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"
+              >
+                {scoringNotice}
+              </p>
+            )}
             <button
               type="submit"
               disabled={initialising || !selectedMatch || !isStartMatchReady}
@@ -634,22 +642,28 @@ export function ScorekeeperPopups({
       )}
 
       {possessionOpen && (
-        <ActionModal title="Possession change" onClose={onPossessionClose} alignTop scrollable>
-          <div className="space-y-3 text-[#0f5132]">
-            <p className="text-sm font-semibold">
-              {pendingPossessionTeam === "A"
-                ? `${possessionDisplayTeamA} in possession`
-                : pendingPossessionTeam === "B"
-                  ? `${possessionDisplayTeamB} in possession`
-                  : "Select possession"}
-            </p>
+        <ActionModal
+          title={
+            pendingPossessionTeam === "A"
+              ? `Possession to ${possessionDisplayTeamA}`
+              : pendingPossessionTeam === "B"
+                ? `Possession to ${possessionDisplayTeamB}`
+                : "Possession change"
+          }
+          onClose={onPossessionClose}
+          alignTop
+          bounded
+          tight
+        >
+          {/* Only the player list scrolls; the options and Delete stay put. */}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 text-[#0f5132]">
             <div
               className={`grid gap-2 text-sm font-semibold ${
                 possessionAllowBlock ? "grid-cols-2" : "grid-cols-1"
               }`}
             >
               <label
-                className={`flex items-center gap-2 rounded-2xl border px-3 py-3 min-h-[52px] ${
+                className={`flex cursor-pointer items-center justify-center rounded-2xl border px-3 py-3 min-h-[52px] text-center ${
                   possessionResult === "throwaway"
                     ? "border-[#0f5132] bg-[#0f5132] text-white"
                     : "border-[#0f5132]/30 bg-white text-[#0f5132]"
@@ -657,6 +671,7 @@ export function ScorekeeperPopups({
               >
                 <input
                   type="radio"
+                  className="sr-only"
                   name="possession-outcome-modal"
                   value="throwaway"
                   checked={possessionResult === "throwaway"}
@@ -670,7 +685,7 @@ export function ScorekeeperPopups({
               </label>
               {possessionAllowBlock && (
                 <label
-                  className={`flex items-center gap-2 rounded-2xl border px-3 py-3 min-h-[52px] ${
+                  className={`flex cursor-pointer items-center justify-center rounded-2xl border px-3 py-3 min-h-[52px] text-center ${
                     possessionResult === "block"
                       ? "border-[#0f5132] bg-[#0f5132] text-white"
                       : "border-[#0f5132]/30 bg-white text-[#0f5132]"
@@ -678,6 +693,7 @@ export function ScorekeeperPopups({
                 >
                   <input
                     type="radio"
+                    className="sr-only"
                     name="possession-outcome-modal"
                     value="block"
                     checked={possessionResult === "block"}
@@ -691,11 +707,27 @@ export function ScorekeeperPopups({
                 </label>
               )}
             </div>
-            <div className="space-y-1">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#0f5132]/70">
-                Player ({possessionResult === "block" ? "current team" : "opposition"})
+            {/* As in the score popup: a line under the options, no box round
+                the list, alphabetical, number at the top centre, name centred. */}
+            <div className="flex min-h-0 flex-1 flex-col gap-1 border-t border-[#0f5132]/30 pt-3">
+              <p className="text-center text-sm font-semibold uppercase tracking-wide text-[#0f5132]/70">
+                {(() => {
+                  // The thrower's team loses the disc on an incompletion; the
+                  // defender's team gains it on a block.
+                  const actorTeam =
+                    possessionResult === "block"
+                      ? pendingPossessionTeam
+                      : pendingPossessionTeam === "A"
+                        ? "B"
+                        : pendingPossessionTeam === "B"
+                          ? "A"
+                          : null;
+                  const teamName =
+                    actorTeam === "A" ? possessionDisplayTeamA : actorTeam === "B" ? possessionDisplayTeamB : null;
+                  return teamName || "Player";
+                })()}
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid min-h-0 grid-cols-3 gap-2 overflow-y-auto">
                 <button
                   type="button"
                   onClick={() => {
@@ -703,7 +735,7 @@ export function ScorekeeperPopups({
                       onPossessionActorSelect("");
                     }
                   }}
-                  className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
+                  className={`flex items-center justify-center rounded-xl border px-2 py-1.5 text-center text-sm font-semibold transition ${
                     possessionActorId === ""
                       ? "border-[#0f5132] bg-[#0f5132] text-white"
                       : "border-[#0f5132]/30 bg-white text-[#0f5132] hover:border-[#0f5132]/60"
@@ -716,7 +748,7 @@ export function ScorekeeperPopups({
                     No players
                   </div>
                 )}
-                {activeActorOptions.map((player) => (
+                {sortPlayersByName(activeActorOptions).map((player) => (
                   <button
                     key={player.id}
                     type="button"
@@ -725,13 +757,19 @@ export function ScorekeeperPopups({
                         onPossessionActorSelect(player.id);
                       }
                     }}
-                    className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
+                    className={`flex flex-col items-center rounded-xl border px-2 pb-1.5 pt-1 text-center text-sm font-semibold transition ${
                       possessionActorId === player.id
                         ? "border-[#0f5132] bg-[#0f5132] text-white"
                         : "border-[#0f5132]/30 bg-white text-[#0f5132] hover:border-[#0f5132]/60"
                     }`}
                   >
-                    {renderPossessionPlayerLabel ? renderPossessionPlayerLabel(player) : player.name}
+                    {player.jersey_number !== null && player.jersey_number !== undefined && `${player.jersey_number}`.trim() !== "" ? (
+                      <>
+                        <span className="text-xs font-extrabold leading-none">{player.jersey_number}</span>
+                        <span className="mb-0.5 mt-1 h-px w-4/5 shrink-0 bg-current opacity-30" aria-hidden="true" />
+                      </>
+                    ) : null}
+                    <span className="flex flex-1 items-center justify-center leading-tight">{player.name || "Player"}</span>
                   </button>
                 ))}
               </div>
@@ -742,6 +780,7 @@ export function ScorekeeperPopups({
               </div>
             )}
             {possessionEditRef !== null && (
+              <div className="border-t border-[#0f5132]/30 pt-3">
               <button
                 type="button"
                 onClick={onPossessionDeleteOpen}
@@ -749,6 +788,7 @@ export function ScorekeeperPopups({
               >
                 Delete possession event
               </button>
+              </div>
             )}
           </div>
         </ActionModal>
@@ -780,7 +820,7 @@ export function ScorekeeperPopups({
 
       {endMatchOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] px-4 py-3">
-          <div className="w-full max-w-sm rounded-[32px] border-4 border-[#b91c1c] bg-[#fee2e2] p-4">
+          <div className="w-full max-w-sm rounded-[16px] border-4 border-[#b91c1c] bg-[#fee2e2] p-4">
             <div className="mb-3 flex items-start justify-between">
               <h3 className="text-2xl font-semibold text-[#7f1d1d]">
                 {onEndMatchOpenReport ? "End scrimmage?" : "End match?"}
@@ -880,16 +920,15 @@ export function ScorekeeperPopups({
             <p className="text-xs text-[#0f5132]/80">
               Trigger: {halftimeTypeLabel || "Unknown"}
             </p>
-            {/* A manually-started break has no automatic close: the timer expiring
-                does not end it, so the operator must come back and force-end it.
-                Saying so here is the only place they would find out. */}
+            {/* A manually-started break ends by itself when its time is up, like
+                any other; this only says how it started. */}
             {halftimeBreakActive && halftimeManualClosureRequired && (
               <p
                 role="status"
                 className="rounded-2xl border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900"
               >
-                You started this half time manually, so you must end it manually — use
-                &ldquo;Force end Halftime&rdquo; when both teams are ready.
+                Halftime was started manually. It ends when the time is up, or end it
+                early with &ldquo;Force end Halftime&rdquo;.
               </p>
             )}
 
@@ -988,14 +1027,14 @@ export function ScorekeeperPopups({
 
       {scoreModalState?.open && (
         <ActionModal
-          title={scoreModalState.mode === "edit" ? "Edit score" : "Add score"}
+          title={`${scoreModalState.mode === "edit" ? "Edit score" : "Add score"} for ${
+            scoreModalState.team === "B" ? scoreDisplayTeamB : scoreDisplayTeamA
+          }`}
           onClose={onScoreClose}
           fullHeight
+          tight
         >
           <form className="flex min-h-0 flex-1 flex-col gap-2" onSubmit={onScoreSubmit}>
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#0f5132]/70">
-              Team: {scoreModalState.team === "B" ? scoreDisplayTeamB : scoreDisplayTeamA}
-            </p>
             {scoreIsRuleB && scoreModalState.mode !== "edit" && (
               <div className="flex items-center gap-2 text-base font-semibold text-[#0f5132]">
                 <span>Gender line:</span>
@@ -1024,102 +1063,13 @@ export function ScorekeeperPopups({
                 )}
               </div>
             )}
-            <label className="flex min-h-0 flex-1 flex-col text-base font-semibold text-[#0f5132]">
-              Scorer:
-              <div className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[#0f5132]/30 bg-white/70 p-2">
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!setScoreForm) return;
-                      setScoreForm((prev) => ({ ...prev, scorerId: SCORE_NA_PLAYER_VALUE }));
-                    }}
-                    className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
-                      scoreForm.scorerId === SCORE_NA_PLAYER_VALUE
-                        ? "border-[#0f5132] bg-[#0f5132] text-white"
-                        : "border-[#0f5132]/30 bg-white text-[#0f5132] hover:border-[#0f5132]/60"
-                    }`}
-                    aria-pressed={scoreForm.scorerId === SCORE_NA_PLAYER_VALUE}
-                  >
-                    N/A
-                  </button>
-                  {rosterOptions.map((player) => (
-                    <button
-                      key={player.id}
-                      type="button"
-                      onClick={() => {
-                        if (!setScoreForm) return;
-                        setScoreForm((prev) => ({ ...prev, scorerId: player.id }));
-                      }}
-                      className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
-                        scoreForm.scorerId === player.id
-                          ? "border-[#0f5132] bg-[#0f5132] text-white"
-                          : "border-[#0f5132]/30 bg-white text-[#0f5132] hover:border-[#0f5132]/60"
-                      }`}
-                      aria-pressed={scoreForm.scorerId === player.id}
-                    >
-                      {renderScorePlayerLabel ? renderScorePlayerLabel(player) : player.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </label>
-            <label className="flex min-h-0 flex-1 flex-col text-base font-semibold text-[#0f5132]">
-              Assist:
-              <div className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[#0f5132]/30 bg-white/70 p-2">
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!setScoreForm) return;
-                      setScoreForm((prev) => ({ ...prev, assistId: SCORE_NA_PLAYER_VALUE }));
-                    }}
-                    className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
-                      scoreForm.assistId === SCORE_NA_PLAYER_VALUE
-                        ? "border-[#0f5132] bg-[#0f5132] text-white"
-                        : "border-[#0f5132]/30 bg-white text-[#0f5132] hover:border-[#0f5132]/60"
-                    }`}
-                    aria-pressed={scoreForm.assistId === SCORE_NA_PLAYER_VALUE}
-                  >
-                    N/A
-                  </button>
-                  {rosterOptions.map((player) => (
-                    <button
-                      key={player.id}
-                      type="button"
-                      onClick={() => {
-                        if (!setScoreForm) return;
-                        setScoreForm((prev) => ({ ...prev, assistId: player.id }));
-                      }}
-                      className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
-                        scoreForm.assistId === player.id
-                          ? "border-[#0f5132] bg-[#0f5132] text-white"
-                          : "border-[#0f5132]/30 bg-white text-[#0f5132] hover:border-[#0f5132]/60"
-                      }`}
-                      aria-pressed={scoreForm.assistId === player.id}
-                    >
-                      {renderScorePlayerLabel ? renderScorePlayerLabel(player) : player.name}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!setScoreForm) return;
-                      setScoreForm((prev) => ({ ...prev, assistId: CALAHAN_ASSIST_VALUE }));
-                    }}
-                    className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
-                      scoreForm.assistId === CALAHAN_ASSIST_VALUE
-                        ? "border-[#0f5132] bg-[#0f5132] text-white"
-                        : "border-[#0f5132]/30 bg-white text-[#0f5132] hover:border-[#0f5132]/60"
-                    }`}
-                    aria-pressed={scoreForm.assistId === CALAHAN_ASSIST_VALUE}
-                  >
-                    CALLAHAN!!
-                  </button>
-                </div>
-              </div>
-            </label>
-            <div className="space-y-1.5">
+            <ScorePlayerPicker
+              form={scoreForm}
+              setForm={setScoreForm}
+              rosterOptions={rosterOptions}
+              editing={scoreModalState.mode === "edit"}
+            />
+            <div className="space-y-1.5 border-t border-[#0f5132]/30 pt-2">
               {!isScoreFormValid && (
                 <p className="text-xs font-semibold text-rose-600">
                   {scorerAssistClash
@@ -1228,6 +1178,196 @@ export function ScorekeeperPopups({
   );
 }
 
+// The score popup's player picking, laid out like the turnover / block popup:
+// two boxes, Assist (left) and Score (right), with one team list below. The
+// Assist box is active first; choosing the assist moves on to the scorer and
+// keeps the assist (when editing, it stays put). Tap a box to change that
+// pick. Players are listed alphabetically. Chosen players carry a
+// corner sticker, A or S, so the two are told apart without colour.
+const SCORE_SLOTS = [
+  { key: "assistId", label: "Assist", sticker: "A" },
+  { key: "scorerId", label: "Score", sticker: "S" },
+];
+
+function ScorePlayerPicker({ form = {}, setForm, rosterOptions = [], editing = false }) {
+  const [activeSlot, setActiveSlot] = useState("assistId");
+  // A new score opens with both picks on N/A by default. Until a pick is made
+  // its sticker sits inside the N/A card (outlined) and the box above stays
+  // blank, so a default is not mistaken for a choice. An edited score's picks
+  // were made already.
+  const [chosen, setChosen] = useState(() => ({ assistId: editing, scorerId: editing }));
+  const isDefault = (slotKey) => !chosen[slotKey] && form[slotKey] === SCORE_NA_PLAYER_VALUE;
+
+  // The chosen pick, laid out like its card in the list below: number at the
+  // top centre, a thin rule, the name centred, all at the cards' text size.
+  const describe = (value) => {
+    if (!value) return null;
+    if (value === SCORE_NA_PLAYER_VALUE) return "N/A";
+    if (value === CALAHAN_ASSIST_VALUE) return "Callahan";
+    const player = rosterOptions.find((option) => option.id === value);
+    if (!player) return null;
+    const number = player.jersey_number;
+    const hasNumber = number !== null && number !== undefined && `${number}`.trim() !== "";
+    return (
+      <span className="flex w-full flex-col items-center text-center">
+        {hasNumber ? (
+          <>
+            <span className="text-xs font-extrabold leading-none">{number}</span>
+            <span className="mb-0.5 mt-1 h-px w-4/5 shrink-0 bg-current opacity-30" aria-hidden="true" />
+          </>
+        ) : null}
+        <span className="leading-tight">{player.name || "Player"}</span>
+      </span>
+    );
+  };
+
+  const choose = (value) => {
+    if (!setForm) return;
+    setForm((prev) => ({ ...prev, [activeSlot]: value }));
+    setChosen((prev) => ({ ...prev, [activeSlot]: true }));
+    // A new score moves on to the scorer. Editing stays on the box being
+    // changed, so a stray tap cannot also change the other pick.
+    if (!editing && activeSlot === "assistId") setActiveSlot("scorerId");
+  };
+
+  const stickersFor = (value) =>
+    SCORE_SLOTS.filter((slot) => form[slot.key] === value && !isDefault(slot.key)).map((slot) => slot.sticker);
+  const defaultStickersFor = (value) =>
+    value === SCORE_NA_PLAYER_VALUE
+      ? SCORE_SLOTS.filter((slot) => isDefault(slot.key)).map((slot) => slot.sticker)
+      : [];
+
+  const options = [
+    { value: SCORE_NA_PLAYER_VALUE, label: "N/A" },
+    ...sortPlayersByName(rosterOptions).map((player) => ({
+      value: player.id,
+      number: player.jersey_number ?? null,
+      label: player.name || "Player",
+    })),
+    // A Callahan has no assist, so it is offered only while picking the assist.
+    ...(activeSlot === "assistId" ? [{ value: CALAHAN_ASSIST_VALUE, label: "CALLAHAN!!" }] : []),
+  ];
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2 text-[#0f5132]">
+      {/* Assist on the left, Score on the right, with a curved arrow between
+          them: the assist is thrown to the scorer. The middle column is the
+          gap, 36px (the usual 8px, made 24px, then 50% wider). */}
+      <div className="grid grid-cols-[1fr_2.25rem_1fr] text-sm font-semibold">
+        {SCORE_SLOTS.map((slot, slotIndex) => {
+          const active = activeSlot === slot.key;
+          return (
+            <Fragment key={slot.key}>
+              {slotIndex === 1 ? (
+                <div className="flex flex-col space-y-1" aria-hidden="true">
+                  {/* Same height as the labels, so the arrow centres on the boxes. */}
+                  <p className="invisible text-xs font-semibold uppercase tracking-wide">.</p>
+                  <div className="flex flex-1 items-center justify-center">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M4 12h16" />
+                      <path d="M13 5l7 7-7 7" />
+                    </svg>
+                  </div>
+                </div>
+              ) : null}
+              <div className="space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#0f5132]">{slot.label}</p>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setActiveSlot(slot.key)}
+                  className={`flex w-full items-center justify-center rounded-2xl border px-3 py-3 min-h-[52px] text-center ${
+                    active
+                      ? "border-[#0f5132] bg-[#0f5132] text-white"
+                      : "border-[#0f5132]/30 bg-white text-[#0f5132]"
+                  }`}
+                >
+                  {(isDefault(slot.key) ? null : describe(form[slot.key])) ?? (
+                    // Blank: the box being filled invites a pick from the list;
+                    // the other says nothing has been chosen for it yet.
+                    <span className={`font-normal ${active ? "text-white/80" : "text-[#0f5132]/60"}`}>
+                      {active ? "Choose below" : "Not chosen"}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </Fragment>
+          );
+        })}
+      </div>
+      {/* No side padding, so the cards use the popup's full width, as in the
+          possession popup. Stickers in the left column overhang only the top,
+          since the list's edge would clip them if they overhung the side. */}
+      <div className="min-h-0 flex-1 overflow-y-auto border-t border-[#0f5132]/30 pt-3">
+        <div className="grid grid-cols-3 gap-2">
+          {options.map((option, optionIndex) => {
+            const stickers = stickersFor(option.value);
+            const defaultStickers = defaultStickersFor(option.value);
+            const selected = stickers.length > 0;
+            // Stickers overhang the top-left corner. In the left column they are
+            // shifted right to the card's edge (overhanging only the top), so
+            // they do not spill past the popup.
+            const leftColumn = optionIndex % 3 === 0;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => choose(option.value)}
+                aria-pressed={form[activeSlot] === option.value}
+                className={`relative flex flex-col items-center rounded-xl border px-2 pb-1.5 pt-1 text-center text-sm font-semibold transition ${
+                  selected
+                    ? "border-[#0f5132] bg-[#0f5132] text-white"
+                    : "border-[#0f5132]/30 bg-white text-[#0f5132] hover:border-[#0f5132]/60"
+                }`}
+              >
+                {selected ? (
+                  <span
+                    className={`absolute flex gap-0.5 ${leftColumn ? "left-0 -top-2" : "-left-2 -top-2"}`}
+                    aria-hidden="true"
+                  >
+                    {stickers.map((sticker) => (
+                      <span
+                        key={sticker}
+                        className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-white bg-[#0f5132] text-[0.8125rem] font-extrabold leading-none text-white"
+                      >
+                        {sticker}
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
+                {/* The number at the top centre, the name centred in the
+                    rest of the card. */}
+                {option.number !== null && option.number !== undefined && `${option.number}`.trim() !== "" ? (
+                  <>
+                    <span className="text-xs font-extrabold leading-none">{option.number}</span>
+                    {/* A thin rule between number and name, inset from the sides. */}
+                    <span className="mb-0.5 mt-1 h-px w-4/5 shrink-0 bg-current opacity-30" aria-hidden="true" />
+                  </>
+                ) : null}
+                <span className="flex flex-1 items-center justify-center leading-tight">{option.label}</span>
+                {defaultStickers.length ? (
+                  <span className="mt-1 flex justify-center gap-0.5" aria-label="Default">
+                    {defaultStickers.map((sticker) => (
+                      <span
+                        key={sticker}
+                        className={`inline-flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 text-[0.8125rem] font-extrabold leading-none ${
+                          selected ? "border-white text-white" : "border-[#0f5132] text-[#0f5132]"
+                        }`}
+                      >
+                        {sticker}
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ActionModal({
   title,
   onClose,
@@ -1237,6 +1377,12 @@ function ActionModal({
   scrollable = false,
   wide = false,
   fullHeight = false,
+  // Capped at 85vh like `scrollable`, but the popup itself does not scroll:
+  // the content lays out as a column and scrolls its own list.
+  bounded = false,
+  // Half the usual white padding inside the popup (6px instead of 12px), for
+  // the score and possession popups, which need every pixel for the players.
+  tight = false,
 }) {
   const handleClose = () => {
     if (!disableClose && onClose) {
@@ -1251,9 +1397,9 @@ function ActionModal({
       }`}
     >
       <div
-        className={`w-full ${wide ? "max-w-xl" : "max-w-sm"} rounded-[32px] bg-white p-3 ${
+        className={`w-full ${wide ? "max-w-xl" : "max-w-sm"} rounded-[16px] bg-white ${tight ? "p-1.5" : "p-3"} ${
           scrollable ? "max-h-[85vh] overflow-y-auto" : ""
-        } ${fullHeight ? "flex max-h-full flex-col" : ""}`}
+        } ${fullHeight ? "flex max-h-full flex-col" : ""} ${bounded ? "flex max-h-[85vh] flex-col" : ""}`}
       >
         <div className="mb-2 flex items-start justify-between">
           <h3 className="text-2xl font-semibold text-[#0f5132]">{title}</h3>
@@ -1267,7 +1413,7 @@ function ActionModal({
             X
           </button>
         </div>
-        {fullHeight ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
+        {fullHeight || bounded ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
       </div>
     </div>
   );

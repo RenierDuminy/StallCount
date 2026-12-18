@@ -21,6 +21,7 @@ import {
   userHasAnyRole,
 } from "../utils/accessControl";
 import usePersistentState from "../hooks/usePersistentState";
+import { comparePlayersByName } from "../utils/playerList";
 
 const SIGNUP_SELECTED_EVENT_KEY = "stallcount:signup-management:selected-event:v1";
 
@@ -320,12 +321,10 @@ export default function SignupManagementPage() {
       team.players.sort((left, right) => {
         const roleDiff = getPlayerRoleRank(left) - getPlayerRoleRank(right);
         if (roleDiff !== 0) return roleDiff;
-        const jerseyLeft = Number.isFinite(Number(left.jersey)) ? Number(left.jersey) : null;
-        const jerseyRight = Number.isFinite(Number(right.jersey)) ? Number(right.jersey) : null;
-        if (jerseyLeft !== null && jerseyRight !== null && jerseyLeft !== jerseyRight) {
-          return jerseyLeft - jerseyRight;
-        }
-        return left.name.localeCompare(right.name);
+        return comparePlayersByName(
+          { name: left.name, jersey_number: left.jersey },
+          { name: right.name, jersey_number: right.jersey },
+        );
       });
     });
     return teams;
@@ -371,7 +370,8 @@ export default function SignupManagementPage() {
     <div className="min-h-screen bg-surface text-ink">
       <SectionShell as="header" className="py-6">
         <Card className="space-y-4 p-6 sm:p-8">
-          <SectionHeader
+          <SectionHeader
+
             title="Signup management"
             description="Download event roster players from the database as a CSV with one column per team."
             action={
@@ -396,7 +396,8 @@ export default function SignupManagementPage() {
 
       <SectionShell as="main" className="space-y-5 pb-16">
         <Card className="space-y-4 p-5">
-          <SectionHeader
+          <SectionHeader
+
             title="Event access scope"
             description={
               hasAdminAccess
@@ -462,7 +463,8 @@ export default function SignupManagementPage() {
         </Card>
 
         <Card className="space-y-4 p-5">
-          <SectionHeader
+          <SectionHeader
+
             title="Export preview"
             description="The downloaded CSV uses team names as column headers and lists each linked player underneath."
           />

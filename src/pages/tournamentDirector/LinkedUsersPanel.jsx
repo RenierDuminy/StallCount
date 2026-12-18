@@ -14,7 +14,7 @@ import { displayProfileName } from "../../utils/profilePrivacy";
 import BulkRoleAssignmentPanel from "./BulkRoleAssignmentPanel";
 
 const LIGHT_INPUT_CLASS =
-  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] shadow-sm focus:border-[var(--sc-border-strong)] focus:outline-none";
+  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] focus:border-[var(--sc-border-strong)] focus:outline-none";
 // Display order: cards render in this sequence, so the roles a TD needs most
 // sit first and lower-priority roles fill in around them.
 // Small groups stacked in one cell of the crew grid (see groupCells).
@@ -316,8 +316,8 @@ export default function LinkedUsersPanel({ eventsList = [], eventsReady = true }
   const totalLinkedUsers = users.length;
 
   return (
-    <div className="space-y-4">
-      <Card variant="light" className="space-y-3 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+    <div className="space-y-3">
+      <Card variant="light" className="space-y-3 p-4">
         <SectionHeader
           title="Event-linked crew"
           action={
@@ -382,7 +382,7 @@ export default function LinkedUsersPanel({ eventsList = [], eventsReady = true }
           <Panel
             key={group.key}
             variant="light"
-            className="flex min-w-0 items-center justify-between gap-2 border border-[var(--sc-surface-light-border)] bg-white px-2 py-2 shadow-sm shadow-[rgba(8,25,21,0.03)]"
+            className="flex min-w-0 items-center justify-between gap-2 border border-[var(--sc-surface-light-border)] bg-white px-2 py-2"
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-[var(--sc-surface-light-ink)]">{group.title}</p>
@@ -401,7 +401,7 @@ export default function LinkedUsersPanel({ eventsList = [], eventsReady = true }
         {groupCells.map((cell) => (
           <div key={cell.map((group) => group.key).join("+")} className="space-y-4">
             {cell.map((group) => (
-            <Card key={group.key} variant="light" className="space-y-2.5 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+            <Card key={group.key} variant="light" className="space-y-2.5 p-4">
               <div className="flex items-center justify-between gap-3 border-b border-[var(--sc-surface-light-border)] pb-2">
                 <div className="min-w-0">
                   <p className="truncate text-lg font-semibold text-[var(--sc-surface-light-ink)]">{group.title}</p>

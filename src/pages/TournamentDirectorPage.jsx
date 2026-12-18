@@ -39,9 +39,13 @@ export default function TournamentDirectorPage() {
   }, []);
 
   return (
-    <div className="td-page min-h-screen bg-light-page text-[var(--sc-surface-light-ink)]">
-      <SectionShell as="header" className="py-4">
-        <Card variant="light" className="space-y-3 p-4 shadow-xl shadow-[rgba(8,25,21,0.08)]">
+    <div className="td-page min-h-screen text-[var(--sc-surface-light-ink)]">
+      {/* No background of its own: the app's dark green (as on the home page)
+          shows between the white cards. One shell with one gap between cards:
+          .sc-shell's own padding beat the py-4 / pb-8 on the two shells this
+          used to have, which left 2rem under the header card. */}
+      <SectionShell className="space-y-3">
+        <Card as="header" variant="light" className="space-y-3 p-4">
           <SectionHeader
             title="Tournament director"
             action={
@@ -74,18 +78,18 @@ export default function TournamentDirectorPage() {
             }
           />
         </Card>
-      </SectionShell>
 
-      <SectionShell as="main" className="pb-8">
-        {/* The panels apply their own access filter via useAccessScope, so they
-            receive the raw event list and only need to know when it has loaded. */}
-        {workspace === "overview" ? (
-          <TournamentOverviewPanel eventsList={eventsList} eventsReady={referenceDataLoaded} />
-        ) : workspace === "users" ? (
-          <LinkedUsersPanel eventsList={eventsList} eventsReady={referenceDataLoaded} />
-        ) : (
-          <MatchCorrectionsPanel eventsList={eventsList} eventsReady={referenceDataLoaded} />
-        )}
+        <main>
+          {/* The panels apply their own access filter via useAccessScope, so they
+              receive the raw event list and only need to know when it has loaded. */}
+          {workspace === "overview" ? (
+            <TournamentOverviewPanel eventsList={eventsList} eventsReady={referenceDataLoaded} />
+          ) : workspace === "users" ? (
+            <LinkedUsersPanel eventsList={eventsList} eventsReady={referenceDataLoaded} />
+          ) : (
+            <MatchCorrectionsPanel eventsList={eventsList} eventsReady={referenceDataLoaded} />
+          )}
+        </main>
       </SectionShell>
     </div>
   );

@@ -16,7 +16,6 @@ import { createMatch } from "../../services/matchService";
 import { getPlayersByTeam } from "../../services/playerService";
 import { getEventHierarchy } from "../../services/leagueService";
 import { MATCH_LOG_EVENT_CODES } from "../../services/matchLogService";
-import { isConcludedStatus } from "../../constants/statusCodes";
 
 // Imports a scrimmage-console export (the backup when a match could not be
 // scored through the normal console) into an existing match or a new one.
@@ -25,7 +24,7 @@ import { isConcludedStatus } from "../../constants/statusCodes";
 // then writes it in one go through importMatchLogs.
 
 const INPUT_CLASS =
-  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] shadow-sm focus:border-[var(--sc-border-strong)] focus:outline-none";
+  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] focus:border-[var(--sc-border-strong)] focus:outline-none";
 const LABEL_CLASS = "text-sm font-semibold text-[var(--sc-surface-light-ink)]";
 const MUTED_CLASS = "text-sm text-[var(--sc-surface-light-ink)]/75";
 
@@ -233,7 +232,6 @@ export default function MatchImportPanel({
   }, [built, rowsToWrite, effectiveMode, hasExistingLogs, existingLogs, eventCodeById, matchTeamIds.a, matchTeamIds.b, target, selectedMatch, rosterByTeam]);
 
   const unmatchedPeople = people.filter((person) => !playerMap[person.key]);
-  const hasMatchEnd = data?.logs.some((row) => row.event_code === MATCH_LOG_EVENT_CODES.MATCH_END);
   const firstStart = data?.logs.find((row) => row.event_code === MATCH_LOG_EVENT_CODES.MATCH_START)?.created_at;
 
   const blockers = [];
@@ -296,10 +294,10 @@ export default function MatchImportPanel({
         matchId = created.id;
         teamAId = created.team_a?.id ?? newMatch.teamAId;
         teamBId = created.team_b?.id ?? newMatch.teamBId;
-        if (hasMatchEnd) matchUpdates.status = "finished";
+        // No status write: the database sets `finished` from the imported
+        // match_end row (recompute_match_from_log).
       } else {
         // Fill only what the match lacks; never overwrite set-up a TD made.
-        if (hasMatchEnd && !isConcludedStatus(selectedMatch.status)) matchUpdates.status = "finished";
         if (!selectedMatch.start_time && startTime) matchUpdates.startTime = startTime;
         if (!selectedMatch.starting_team_id && startingTeamId) matchUpdates.startingTeamId = startingTeamId;
         if (!selectedMatch.abba_pattern && abbaPattern) matchUpdates.abbaPattern = abbaPattern;
@@ -341,7 +339,7 @@ export default function MatchImportPanel({
   const sideName = (side) => (side === "A" ? data?.match.teamA.name : data?.match.teamB.name);
 
   return (
-    <Card variant="light" className="space-y-4 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+    <Card variant="light" className="space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[var(--sc-surface-light-ink)]">Import scrimmage data</h2>

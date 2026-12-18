@@ -29,7 +29,33 @@ const MODES = {
   },
 };
 
+// Which method signed this device in last. Stored on the device only, so it
+// says nothing about any account to anyone else. It puts the likely method
+// first, so most people never meet the "wrong method" failure at all.
+const LAST_METHOD_KEY = "stallcount:last-sign-in-method";
+
+function readLastMethod() {
+  try {
+    const value = window.localStorage.getItem(LAST_METHOD_KEY);
+    return value === "google" || value === "password" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberMethod(method) {
+  try {
+    window.localStorage.setItem(LAST_METHOD_KEY, method);
+  } catch {
+    // Storage blocked: the page just opens in its default order.
+  }
+}
+
 export default function SupabaseAuthForm({ redirectTo }) {
+  const [lastMethod] = useState(readLastMethod);
+  // True after a failed sign-in or a sign-up for an email already registered:
+  // the account may have been made with Google, so offer it under the error.
+  const [offerGoogle, setOfferGoogle] = useState(false);
   const [mode, setMode] = useState("signIn");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,6 +69,7 @@ export default function SupabaseAuthForm({ redirectTo }) {
 
   function switchMode(nextMode) {
     setMode(nextMode);
+    setOfferGoogle(false);
     setError(null);
     setNotice(null);
     setPassword("");
@@ -55,6 +82,7 @@ export default function SupabaseAuthForm({ redirectTo }) {
     setPending(true);
     setError(null);
     setNotice(null);
+    setOfferGoogle(false);
 
     try {
       if (mode === "reset") {
@@ -73,6 +101,14 @@ export default function SupabaseAuthForm({ redirectTo }) {
           options: { emailRedirectTo: redirectTo },
         });
         if (signUpError) throw signUpError;
+        // An email that is already registered (for example through Google)
+        // comes back as a user with no identities and no email is sent, so
+        // nothing would happen on screen unless we say so.
+        if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          setError("An account with this email already exists.");
+          setOfferGoogle(true);
+          return;
+        }
         // With email confirmation enabled Supabase returns a user but no
         // session; nothing will happen on screen unless we say so.
         if (!data?.session) {
@@ -83,8 +119,14 @@ export default function SupabaseAuthForm({ redirectTo }) {
           email,
           password,
         });
-        if (signInError) throw signInError;
-        // No success branch: AuthProvider observes the new session.
+        if (signInError) {
+          // Supabase gives the same answer for a wrong password, an unknown
+          // email and a Google-only account, so offer Google for all three.
+          setOfferGoogle(true);
+          throw signInError;
+        }
+        rememberMethod("password");
+        // No other success branch: AuthProvider observes the new session.
       }
     } catch (submitError) {
       setError(submitError?.message || "Something went wrong. Please try again.");
@@ -99,6 +141,7 @@ export default function SupabaseAuthForm({ redirectTo }) {
     setError(null);
     setNotice(null);
     try {
+      rememberMethod("google");
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo },
@@ -111,13 +154,16 @@ export default function SupabaseAuthForm({ redirectTo }) {
     }
   }
 
+  // Email and password first on a device that last used it; otherwise Google.
+  const passwordFirst = lastMethod === "password";
+
   return (
     <div className="flex flex-col gap-4">
       <button
         type="button"
         onClick={handleGoogle}
         disabled={pending}
-        className="sc-button is-google w-full justify-center disabled:cursor-not-allowed"
+        className={`sc-button is-google w-full justify-center disabled:cursor-not-allowed ${passwordFirst ? "order-3" : ""}`}
       >
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="shrink-0">
           <path
@@ -139,14 +185,21 @@ export default function SupabaseAuthForm({ redirectTo }) {
         </svg>
         Continue with Google
       </button>
+      {lastMethod === "google" && mode === "signIn" ? (
+        <p className={`-mt-2 text-center text-xs text-ink-muted ${passwordFirst ? "order-3" : ""}`}>
+          You signed in with Google last time.
+        </p>
+      ) : null}
 
-      <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-ink-muted">
+      <div
+        className={`flex items-center gap-3 text-xs uppercase tracking-wide text-ink-muted ${passwordFirst ? "order-2" : ""}`}
+      >
         <span className="h-px flex-1 bg-[var(--sc-border)]" />
         or
         <span className="h-px flex-1 bg-[var(--sc-border)]" />
       </div>
 
-      <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+      <form className={`flex flex-col gap-4 ${passwordFirst ? "order-1" : ""}`} onSubmit={handleSubmit}>
         <Field label="Email" htmlFor={emailId}>
           <Input
             id={emailId}
@@ -189,6 +242,15 @@ export default function SupabaseAuthForm({ redirectTo }) {
         {error ? (
           <Panel variant="light" className="p-3 text-sm text-[var(--sc-live-ink)]" role="alert">
             {error}
+            {offerGoogle ? (
+              <span className="mt-2 block">
+                Signed up with Google?{" "}
+                <button type="button" className="underline" onClick={handleGoogle} disabled={pending}>
+                  Continue with Google
+                </button>
+                {mode === "signUp" ? " or use Forgot password on the sign-in page." : "."}
+              </span>
+            ) : null}
           </Panel>
         ) : null}
 
@@ -209,7 +271,7 @@ export default function SupabaseAuthForm({ redirectTo }) {
 
       <button
         type="button"
-        className="text-sm underline text-ink-muted"
+        className={`text-sm underline text-ink-muted ${passwordFirst ? "order-4" : ""}`}
         onClick={() => switchMode(config.altMode)}
       >
         {config.alt}

@@ -11,6 +11,7 @@ import {
 } from "../../services/playerService";
 import { SectionHeader, Field, Input, Select } from "../../components/ui/primitives";
 import usePersistentState from "../../hooks/usePersistentState";
+import { formatPlayerLabel } from "../../utils/playerList";
 
 /**
  * Roster management for the captain portal. Moved out of CaptainPage when the
@@ -964,8 +965,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                           )}
                           <div className="min-w-0">
                             <p className={`truncate font-semibold ${isAssigned ? "text-ink-muted" : "text-ink"}`}>
-                              {player.name}
-                              {player.jersey_number != null ? ` #${player.jersey_number}` : ""}
+                              {formatPlayerLabel(player)}
                             </p>
                             <p className="truncate text-ink-muted">
                               {player.has_birthday ? "DOB on file" : "DOB unknown"} - {player.gender_code || "-"}
@@ -1002,8 +1002,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                     {selectedAssignPlayers.map((player) => (
                       <li key={`selected-${player.id}`} className="flex items-center justify-between gap-2">
                         <span className="min-w-0 truncate font-semibold">
-                          {player.name || "Unnamed player"}
-                          {player.jersey_number != null ? ` #${player.jersey_number}` : ""}
+                          {formatPlayerLabel(player, { fallback: "Unnamed player" })}
                         </span>
                         <button
                           type="button"
@@ -1217,8 +1216,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                               )}
                               <div className="min-w-0">
                                 <p className={`truncate font-semibold ${isAssigned ? "text-ink-muted" : "text-ink"}`}>
-                                  {entry.player.name}
-                                  {entry.player.jersey_number != null ? ` #${entry.player.jersey_number}` : ""}
+                                  {formatPlayerLabel(entry.player)}
                                 </p>
                                 <p className="truncate text-ink-muted">
                                   {entry.player.has_birthday ? "DOB on file" : "DOB unknown"} -{" "}

@@ -42,6 +42,12 @@ const CommunityPage = lazy(() => import("./pages/CommunityPage"));
 const CaptainPage = lazy(() => import("./pages/CaptainPage"));
 const SysAdminPage = lazy(() => import("./pages/SysAdminPage"));
 const PlayerMergePage = lazy(() => import("./pages/PlayerMergePage"));
+// Dev server only (`npm run dev`): left out of the production build entirely.
+const DEV_TOOLS = import.meta.env.DEV;
+const NotificationPreviewPage = DEV_TOOLS ? lazy(() => import("./pages/dev/NotificationPreviewPage")) : null;
+const ScorekeeperPreviewPage = DEV_TOOLS ? lazy(() => import("./pages/dev/ScorekeeperPreviewPage")) : null;
+const ScorekeeperPreviewFrame = DEV_TOOLS ? lazy(() => import("./pages/dev/ScorekeeperPreviewFrame")) : null;
+const MvpPreviewPage = DEV_TOOLS ? lazy(() => import("./pages/dev/MvpPreviewPage")) : null;
 const UserPage = lazy(() => import("./pages/UserPage"));
 const ApiPage = lazy(() => import("./pages/ApiPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
@@ -122,7 +128,7 @@ function Guarded({ name, children }) {
  * scorekeeper's spelling). Keeps the query string and hash, and, when `from`
  * is given, the rest of the path after it. The server 301s these too
  * (vercel.json); this covers an installed PWA, whose service worker answers
- * navigations itself. Retire after 2027-05-13.
+ * navigations itself. Retire after 2027-01-13.
  */
 function MovedPath({ from = null, to }) {
   const { pathname, search, hash } = useLocation();
@@ -162,7 +168,7 @@ export default function AppRoutes() {
           <Route path={`/events/:slug/${EVENT_SECTIONS.RULES}`} element={<Guarded name="Event rules"><EventRulesPageLazy /></Guarded>} />
           <Route path={`/events/:slug/${EVENT_SECTIONS.ROSTERS}`} element={<Guarded name="Event rosters"><EventRostersPageLazy /></Guarded>} />
           <Route path={`/events/:slug/${EVENT_SECTIONS.PLAYERS}`} element={<Guarded name="Event players"><EventPlayersPage /></Guarded>} />
-          {/* Moved 2026-11-13; retire after 2027-05-13 (see StandardEventPage.jsx). */}
+          {/* Moved 2026-11-13; retire after 2027-01-13 (see StandardEventPage.jsx). */}
           <Route path="/event/:slug" element={<Guarded name="Event"><LegacyStandardEventRedirect /></Guarded>} />
           <Route path="/event-spirit" element={<Guarded name="Event spirit"><LegacyEventSectionRedirect section={EVENT_SECTIONS.SPIRIT} /></Guarded>} />
           <Route path="/event-rules" element={<Guarded name="Event rules"><LegacyEventSectionRedirect section={EVENT_SECTIONS.RULES} /></Guarded>} />
@@ -311,7 +317,31 @@ export default function AppRoutes() {
               </ProtectedRoute>
             }
           />
-          {/* Staff tools moved under /admin on 2026-11-13; retire after 2027-05-13. */}
+          {DEV_TOOLS && (
+            <Route
+              path="/admin/system/notification-preview"
+              element={
+                <ProtectedRoute allowedPermissions={SYS_ADMIN_ACCESS_PERMISSIONS}>
+                  <Guarded name="Notification preview"><NotificationPreviewPage /></Guarded>
+                </ProtectedRoute>
+              }
+            />
+          )}
+          {/* Made-up data, no database, so no sign-in: headless screenshots. */}
+          {DEV_TOOLS && (
+            <Route path="/dev/mvp-preview" element={<Guarded name="MVP preview"><MvpPreviewPage /></Guarded>} />
+          )}
+          {DEV_TOOLS && (
+            <Route
+              path="/admin/system/scorekeeper-preview"
+              element={
+                <ProtectedRoute allowedPermissions={SYS_ADMIN_ACCESS_PERMISSIONS}>
+                  <Guarded name="Scorekeeper preview"><ScorekeeperPreviewPage /></Guarded>
+                </ProtectedRoute>
+              }
+            />
+          )}
+          {/* Staff tools moved under /admin on 2026-11-13; retire after 2027-01-13. */}
           <Route path="/tournament-director" element={<MovedPath from="/tournament-director" to="/admin/tournament-director" />} />
           <Route path="/match-corrections" element={<MovedPath from="/match-corrections" to="/admin/match-corrections" />} />
           <Route path="/sys-admin/*" element={<MovedPath from="/sys-admin" to="/admin/system" />} />
@@ -336,8 +366,20 @@ export default function AppRoutes() {
         />
         {/* Was `/score-keeper` until 2026-11-13 (renamed to the dictionary
             spelling). Keeps `?mode=` and `?setup=`, so a bookmarked Casual
-            console still lands on Casual. Retire after 2027-05-13. */}
+            console still lands on Casual. Retire after 2027-01-13. */}
         <Route path="/score-keeper" element={<MovedPath to="/scorekeeper" />} />
+        {/* One scenario of the scorekeeper preview, shown in the gallery's
+            frames. Outside the site layout, like the console itself. */}
+        {DEV_TOOLS && (
+          <Route
+            path="/dev/scorekeeper-preview-frame/:scenarioId"
+            element={
+              <ProtectedRoute allowedPermissions={SYS_ADMIN_ACCESS_PERMISSIONS}>
+                <Guarded name="Scorekeeper preview"><ScorekeeperPreviewFrame /></Guarded>
+              </ProtectedRoute>
+            }
+          />
+        )}
         <Route
           path="/admin/scrimmage"
           element={

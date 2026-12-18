@@ -135,6 +135,12 @@
   --sc-light-success: #01611b;   /* chosen state, tick marks */
   --sc-light-ink: #0b1f19;       /* same as --sc-surface-light-ink */
 
+  /* The scorekeeper console's popup green, for popups outside the console that
+     copy its look (the MVP popup copies the possession popup). The console
+     itself still writes the hex; its own --sk-* set is a later task. */
+  --sk-popup-ink: #0f5132;
+  --sk-popup-ink-hover: #083b24;
+
   /* Other one-off surfaces. */
   --sc-surface-menu: #24493d;    /* native select option groups */
   --sc-panel-green: #216235;     /* profile panel */
@@ -495,6 +501,17 @@ a.sc-theme-link:hover {
 .sc-theme-light a.sc-theme-link,
 .sc-theme-light a.sc-theme-link:hover {
   color: var(--sc-light-primary);
+}
+
+/* A link inside running text that reads like the text around it, underlined
+   to show it can be clicked (the MVP names on the match page). A class, not
+   Tailwind's `underline`, because the unlayered `a` rule below wins over
+   utilities. */
+a.sc-link-underlined,
+a.sc-link-underlined:hover {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .sc-theme-row:hover {
@@ -2578,6 +2595,16 @@ textarea.sc-input {
 .td-page button,
 .td-page .sc-button {
   border: 1px solid #0a3d29;
+}
+
+/* Tournament director pages are flat (user's rule, 2026-12-18): no shadow
+   under the white cards, nor the lift and glow of the shared buttons in any
+   state. Focus rings are kept, as is the ring marking a flagged log row. */
+.td-page .sc-surface-light,
+.td-page .sc-button,
+.td-page .sc-button:hover,
+.td-page .sc-button:active {
+  box-shadow: none;
 }
 
 /* Scorekeeper compact variant */

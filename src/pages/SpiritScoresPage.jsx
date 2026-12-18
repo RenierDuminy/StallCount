@@ -10,8 +10,17 @@ import {
   loadSpiritScoresSession,
   saveSpiritScoresSession,
 } from "../services/spiritScoreSessionStore";
-import { Card, Field, SectionHeader, SectionShell, Select, Textarea } from "../components/ui/primitives";
+import { Field, SectionShell, Select, Textarea } from "../components/ui/primitives";
 import SpiritScoreBlocks, { SpiritScaleLegend } from "../components/SpiritScoreBlocks";
+import MvpAwards from "../components/MvpAwards";
+import {
+  getEventMvpConfig,
+  getMatchMvps,
+  getMvpCandidates,
+  getMvpCategories,
+  mvpSelection,
+  saveOfficialMatchMvps,
+} from "../services/matchMvpService";
 import { SPIRIT_DIMENSIONS, SPIRIT_MAX_SCORE } from "../utils/spirit";
 import {
   ADMIN_OVERRIDE_PERMISSIONS,
@@ -38,27 +47,46 @@ const SPIRIT_CATEGORIES = SPIRIT_DIMENSIONS.map((dimension) => ({
   key: FORM_KEY_BY_COLUMN[dimension.key],
 }));
 
+// Every block of the page (title, introduction, match, each team, submit) is
+// one of these: white on the app's dark green (no background of its own, as
+// on the home page), the same gap between all of them,
+// so each reads as its own section. On a phone they run to the screen edge,
+// without side borders or rounded corners.
+// sc-theme-light switches the shared tokens (labels, inputs, selects,
+// buttons) to the light theme inside each white section; without it they kept
+// the dark theme's colours (pale labels, dark-grey boxes on white).
+export const PAGE_SECTION =
+  "sc-theme-light rounded-2xl border border-light-edge/20 bg-white px-4 py-3 text-[var(--sc-surface-light-ink)] sm:px-5 max-sm:rounded-none max-sm:border-x-0";
+
 const SPIRIT_MATCH_STATUSES = new Set([MATCH_STATUS.LIVE, MATCH_STATUS.FINISHED, MATCH_STATUS.COMPLETED]);
 
+// Every category starts blank (null), never on the neutral 2: a team the
+// operator did not fill in must not be saved as straight 2s, which would look
+// exactly like a real score (user's rule, 2026-12-18). A card is either filled
+// in completely or left blank, and a blank card is not submitted.
 const createDefaultScores = () => ({
-  rulesKnowledge: 2,
-  fouls: 2,
-  fairness: 2,
-  positiveAttitude: 2,
-  communication: 2,
+  rulesKnowledge: null,
+  fouls: null,
+  fairness: null,
+  positiveAttitude: null,
+  communication: null,
   notes: "",
 });
+
+/** How many of the five categories a card has filled in. */
+const filledCategoryCount = (card) =>
+  SPIRIT_CATEGORIES.filter((category) => Number.isFinite(card?.[category.key])).length;
 
 const createDefaultTeamScores = () => ({
   teamA: createDefaultScores(),
   teamB: createDefaultScores(),
 });
 
-// A submitted spirit_scores row as form values. A missing category falls back
-// to the neutral 2, like a fresh form.
+// A submitted spirit_scores row as form values. A missing category stays
+// blank, like a fresh form.
 const scoresFromRow = (row) => {
   if (!row) return createDefaultScores();
-  const pick = (value) => (Number.isFinite(value) ? value : 2);
+  const pick = (value) => (Number.isFinite(value) ? value : null);
   return {
     rulesKnowledge: pick(row.rules_knowledge),
     fouls: pick(row.fouls_contact),
@@ -363,6 +391,56 @@ export default function SpiritScoresPage() {
     };
   }, [draftReady, selectedMatchId, teamAId, teamBId]);
 
+  // MVPs, when the event records them: each team's card names the MVPs that
+  // team RECEIVES, chosen by its opponent, like its spirit score. Read fresh
+  // per match; not kept in this device's drafts.
+  const matchEventId = selectedMatch?.id === selectedMatchId ? selectedMatch?.event_id || selectedEventId : "";
+  const [mvp, setMvp] = useState({ matchId: "", categories: [], candidates: {}, selection: {}, error: "" });
+  useEffect(() => {
+    if (!selectedMatchId || !teamAId || !teamBId || !matchEventId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const categories = getMvpCategories(await getEventMvpConfig(matchEventId));
+        if (!categories.length) {
+          if (!cancelled) setMvp({ matchId: selectedMatchId, categories, candidates: {}, selection: {}, error: "" });
+          return;
+        }
+        const [rosterA, rosterB, existing] = await Promise.all([
+          getMvpCandidates(matchEventId, teamAId),
+          getMvpCandidates(matchEventId, teamBId),
+          getMatchMvps([selectedMatchId]),
+        ]);
+        if (cancelled) return;
+        setMvp({
+          matchId: selectedMatchId,
+          categories,
+          candidates: { teamA: rosterA, teamB: rosterB },
+          selection: {
+            teamA: mvpSelection(existing, selectedMatchId, teamAId),
+            teamB: mvpSelection(existing, selectedMatchId, teamBId),
+          },
+          error: "",
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setMvp({
+            matchId: selectedMatchId,
+            categories: [],
+            candidates: {},
+            selection: {},
+            error: err instanceof Error ? err.message : "Could not load the MVPs.",
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [matchEventId, selectedMatchId, teamAId, teamBId]);
+  const mvpForMatch = mvp.matchId === selectedMatchId ? mvp : null;
+  const mvpCategories = mvpForMatch?.categories || [];
+
   const submittedForMatch =
     submitted.matchId === selectedMatchId && submitted.byTeam ? submitted.byTeam : null;
   const submittedRows = submittedForMatch
@@ -503,13 +581,6 @@ export default function SpiritScoresPage() {
     void loadMatchesForEvent(selectedEventId, prefilledMatchId || selectedMatchId);
   }, [availableEvents, loadMatchesForEvent, prefilledMatchId, selectedEventId, selectedMatchId]);
 
-  const selectedEvent = useMemo(() => {
-    if (!selectedEventId) {
-      return selectedMatch?.event || null;
-    }
-    return availableEvents.find((event) => event.id === selectedEventId) || selectedMatch?.event || null;
-  }, [availableEvents, selectedEventId, selectedMatch]);
-
   useEffect(() => {
     if (!selectedEventId) return;
     if (!availableEvents.some((event) => String(event.id) === String(selectedEventId))) {
@@ -544,13 +615,14 @@ export default function SpiritScoresPage() {
 
   // Sum of the five WFDF categories per team (0-20). `notes` is on the same
   // object, so sum the category keys rather than every value on it.
-  const spiritTotals = useMemo(
-    () => ({
-      teamA: SPIRIT_CATEGORIES.reduce((sum, c) => sum + (teamScores.teamA[c.key] || 0), 0),
-      teamB: SPIRIT_CATEGORIES.reduce((sum, c) => sum + (teamScores.teamB[c.key] || 0), 0),
-    }),
-    [teamScores]
-  );
+  // Shown as "–" until a category is filled in.
+  const spiritTotals = useMemo(() => {
+    const total = (card) =>
+      filledCategoryCount(card)
+        ? SPIRIT_CATEGORIES.reduce((sum, c) => sum + (Number.isFinite(card[c.key]) ? card[c.key] : 0), 0)
+        : "–";
+    return { teamA: total(teamScores.teamA), teamB: total(teamScores.teamB) };
+  }, [teamScores]);
 
   const updateScore = (teamKey, field, value) => {
     setTeamScores((prev) => ({
@@ -573,23 +645,36 @@ export default function SpiritScoresPage() {
   };
 
   return (
-    <div className="pb-10 text-[var(--sc-surface-dark-ink)]" style={{ background: "var(--sc-surface-light-bg)" }}>
-      <SectionShell as="header" className="px-8 py-3 sm:px-18 sm:py-4 lg:px-30">
-        <Card variant="light" className="space-y-2 border border-light-edge p-4 sm:p-5">
-          <SectionHeader
-            title="Spirit scores"
-            action={
-              <Link to="/scorekeeper" className="sc-button is-dark">
-                Back to score keeper
-              </Link>
-            }
-          />
-        </Card>
-      </SectionShell>
+    <div className="py-3 text-[var(--sc-surface-light-ink)] sm:py-4">
+      {/* One shell for the whole page. !py-0 and max-sm:!px-0 because
+          .sc-shell's padding is unlayered CSS and beats plain utilities; from
+          640px its side space stays, which also centres the page. */}
+      <SectionShell as="main" className="space-y-3 !py-0 max-sm:!px-0">
+        <header className={`${PAGE_SECTION} flex flex-wrap items-center justify-between gap-3`}>
+          <h1 className="text-2xl font-semibold">Spirit scores</h1>
+          <Link to="/scorekeeper" className="sc-button is-dark">
+            Back to score keeper
+          </Link>
+        </header>
 
-      <SectionShell as="main" className="space-y-2 px-8 sm:px-14 lg:px-20">
+        <section className={`${PAGE_SECTION} space-y-2 text-sm`}>
+          <h2 className="text-lg font-semibold">How to score</h2>
+          {/* The one place the scale and the categories are explained; the team
+              sections below show only the category names. Each team is scored
+              by its opponent: a team's section holds the score it RECEIVES. */}
+          <SpiritScaleLegend stacked className="text-[var(--sc-surface-light-ink)]/80" />
+          <dl className="grid gap-x-4 gap-y-1 text-xs text-[var(--sc-surface-light-ink)]/80 sm:grid-cols-[auto_1fr]">
+            {SPIRIT_CATEGORIES.map((category) => (
+              <div key={category.key} className="contents">
+                <dt className="font-semibold text-[var(--sc-surface-light-ink)]">{category.label}</dt>
+                <dd className="mb-1 sm:mb-0">{category.description}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
         <form
-          className="space-y-2.5"
+          className="space-y-3"
           onSubmit={async (event) => {
             event.preventDefault();
             if (!selectedEventId) {
@@ -605,6 +690,30 @@ export default function SpiritScoresPage() {
                 message: "The selected match is missing team assignments.",
                 variant: "error",
               });
+              return;
+            }
+
+            // A card is submitted only when every category is filled in; a
+            // blank card is left out, and a half-filled one is refused.
+            const filledTeams = ["teamA", "teamB"].filter(
+              (teamKey) => filledCategoryCount(teamScores[teamKey]) === SPIRIT_CATEGORIES.length,
+            );
+            const partialTeam = ["teamA", "teamB"].find((teamKey) => {
+              const count = filledCategoryCount(teamScores[teamKey]);
+              return count > 0 && count < SPIRIT_CATEGORIES.length;
+            });
+            if (partialTeam) {
+              setSubmitState({
+                message: `Fill in every category for ${teamLabels[partialTeam]}, or leave all of them blank.`,
+                variant: "error",
+              });
+              return;
+            }
+            const anyMvp = ["teamA", "teamB"].some((teamKey) =>
+              Object.values(mvpForMatch?.selection?.[teamKey] || {}).some(Boolean),
+            );
+            if (!filledTeams.length && !anyMvp && !submittedRows.length) {
+              setSubmitState({ message: "Fill in a spirit score before submitting.", variant: "error" });
               return;
             }
 
@@ -655,16 +764,46 @@ export default function SpiritScoresPage() {
                 notes: teamScores[teamKey].notes,
               });
 
-              await submitSpiritScores(
-                selectedMatchId,
-                [
-                  buildEntry("teamA", selectedMatch.team_a.id),
-                  buildEntry("teamB", selectedMatch.team_b.id),
-                ],
-                { submittedBy: userId ?? undefined },
-              );
+              const teamIdByKey = { teamA: selectedMatch.team_a.id, teamB: selectedMatch.team_b.id };
+              if (filledTeams.length) {
+                await submitSpiritScores(
+                  selectedMatchId,
+                  filledTeams.map((teamKey) => buildEntry(teamKey, teamIdByKey[teamKey])),
+                  { submittedBy: userId ?? undefined },
+                );
+              }
+
+              // MVPs are saved after the spirit scores, and a failure here never
+              // stops the match being completed: the operator stays on the form,
+              // told the MVPs were not saved, and can submit again.
+              let mvpFailure = "";
+              if (mvpCategories.length) {
+                // Every category is sent, so a cleared pick removes that award.
+                const fullSelection = (teamKey) =>
+                  Object.fromEntries(
+                    mvpCategories.map(({ key }) => [key, mvpForMatch.selection[teamKey]?.[key] || ""]),
+                  );
+                try {
+                  await saveOfficialMatchMvps(selectedMatchId, selectedMatch.team_a.id, fullSelection("teamA"), {
+                    submittedBy: userId,
+                  });
+                  await saveOfficialMatchMvps(selectedMatchId, selectedMatch.team_b.id, fullSelection("teamB"), {
+                    submittedBy: userId,
+                  });
+                } catch (mvpError) {
+                  mvpFailure = mvpError instanceof Error ? mvpError.message : "unknown error";
+                }
+              }
 
               await updateMatchStatus(selectedMatchId, "completed");
+
+              if (mvpFailure) {
+                setSubmitState({
+                  message: `Spirit scores were saved, but the MVPs were not: ${mvpFailure}`,
+                  variant: "error",
+                });
+                return;
+              }
 
               setDraftsByMatchId((current) => {
                 if (!current[selectedMatchId]) {
@@ -696,9 +835,9 @@ export default function SpiritScoresPage() {
             }
           }}
         >
-          <section className="space-y-3 rounded-2xl border border-light-edge px-4 py-3 text-[var(--sc-surface-light-ink)] sm:px-5">
+          <section className={`${PAGE_SECTION} space-y-3`}>
             <div className="space-y-0.5">
-              <h2 className="text-xl font-semibold">Select the match to score</h2>
+              <h2 className="text-lg font-semibold">Select the match</h2>
               <p className="text-xs text-[var(--sc-surface-light-ink)]/80 sm:text-sm">
                 Choose an event, then the fixture. Redirects from the scorekeeper prefill the match context, and in-progress scoring stays saved on this device for your account.
               </p>
@@ -766,8 +905,9 @@ export default function SpiritScoresPage() {
               </Field>
             </div>
 
+            {/* Part of the section, not a box inside it: a rule sets it off. */}
             {selectedMatch ? (
-              <div className="rounded-2xl border border-light-edge/20 bg-white/80 p-3">
+              <div className="border-t border-light-edge/15 pt-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-0.5">
                     <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--sc-surface-light-ink)]/60">
@@ -776,33 +916,11 @@ export default function SpiritScoresPage() {
                     <h3 className="text-lg font-semibold text-[var(--sc-surface-light-ink)]">
                       {teamLabels.teamA} {formatScoreLabel(selectedMatch)} {teamLabels.teamB}
                     </h3>
-                    <p className="text-xs text-[var(--sc-surface-light-ink)]/75 sm:text-sm">
-                      {selectedEvent?.name || selectedMatch.event?.name || "Event not assigned"} ·{" "}
-                      {formatKickoff(selectedMatch.start_time)}
-                    </p>
                   </div>
                   <div className="rounded-full border border-light-edge/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">
                     {selectedMatch.status || "Scheduled"}
                   </div>
                 </div>
-
-                {/* The one place the scale and the categories are explained; the team
-                    cards below show only the category names. Each team is scored by
-                    its opponent: a team's card holds the score that team RECEIVES. */}
-                <section className="mt-3 space-y-2 border-t border-light-edge/15 pt-3 text-sm text-[var(--sc-surface-light-ink)]/75">
-                  <p>
-                    Enter the score each team received from its opponent, 0 to {SPIRIT_MAX_SCORE} in each category.
-                  </p>
-                  <SpiritScaleLegend className="text-[var(--sc-surface-light-ink)]/75" />
-                  <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
-                    {SPIRIT_CATEGORIES.map((category) => (
-                      <div key={category.key} className="contents">
-                        <dt className="font-semibold text-[var(--sc-surface-light-ink)]">{category.label}</dt>
-                        <dd className="mb-1 sm:mb-0">{category.description}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
 
                 {matchError ? <div className="mt-3 sc-alert is-error">{matchError}</div> : null}
                 {matchDetailLoading ? (
@@ -812,18 +930,18 @@ export default function SpiritScoresPage() {
                 ) : null}
               </div>
             ) : selectedMatchId && matchDetailLoading ? (
-              <div className="rounded-2xl border border-light-edge/20 bg-white/80 px-4 py-3 text-sm text-[var(--sc-surface-light-ink)]/75">
+              <p className="border-t border-light-edge/15 pt-3 text-sm text-[var(--sc-surface-light-ink)]/75">
                 Loading selected match details...
-              </div>
+              </p>
             ) : !rolesLoading && !roleCatalogLoading && availableEvents.length === 0 && !eventsError ? (
-              <div className="rounded-2xl border border-light-edge/20 bg-white/80 px-4 py-3 text-sm text-[var(--sc-surface-light-ink)]/75">
+              <p className="border-t border-light-edge/15 pt-3 text-sm text-[var(--sc-surface-light-ink)]/75">
                 No events are linked to your spirit score access assignments.
-              </div>
+              </p>
             ) : null}
           </section>
 
           {submittedRows.length > 0 ? (
-            <div className="rounded-2xl border border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <div className="rounded-2xl border border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-900 max-sm:rounded-none max-sm:border-x-0">
               <p className="font-semibold">
                 Already submitted{latestSubmittedAt ? ` (${formatSubmittedAt(latestSubmittedAt)})` : ""}
               </p>
@@ -835,70 +953,87 @@ export default function SpiritScoresPage() {
           ) : submitted.matchId === selectedMatchId && submitted.error ? (
             <div className="sc-alert is-error">{submitted.error}</div>
           ) : null}
+          {mvpForMatch?.error ? <div className="sc-alert is-error">{mvpForMatch.error}</div> : null}
 
 
-          <div className="grid gap-2 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2">
             {["teamA", "teamB"].map((teamKey) => (
-              <section
-                key={teamKey}
-                className="space-y-3 rounded-2xl border border-light-edge px-5 py-3 text-[var(--sc-surface-light-ink)] sm:px-6"
-              >
+              <section key={teamKey} className={`${PAGE_SECTION} space-y-3`}>
                 <div>
-                  <h3 className="text-base font-semibold text-[var(--sc-surface-light-ink)]">
+                  <h2 className="text-lg font-semibold">
                     Spirit score for {teamKey === "teamA" ? teamLabels.teamA : teamLabels.teamB}:
                     {/* The WFDF total is what gets reported, so it belongs in the
                         heading. The selected block already shows each category's
                         own score. */}
-                    <span className="ml-2 text-lg font-bold">{spiritTotals[teamKey]}</span>
-                  </h3>
+                    <span className="ml-2 font-bold">{spiritTotals[teamKey]}</span>
+                  </h2>
                   <p className="text-xs text-[var(--sc-surface-light-ink)]/75">
                     Given by {teamKey === "teamA" ? teamLabels.teamB : teamLabels.teamA}
                   </p>
                 </div>
-                {SPIRIT_CATEGORIES.map((category) => (
-                  // Three quarters of the screen on a phone, centred, so the row
-                  // reads as a control rather than a full-width band. The label
-                  // shares the row's width so it lines up with the blocks.
-                  <div
-                    key={`${teamKey}-${category.key}`}
-                    className="mx-auto w-[75vw] max-w-full space-y-1 sm:w-80"
-                  >
-                    <span className="block text-sm font-semibold text-[var(--sc-surface-light-ink)]">
-                      {category.label}
-                    </span>
-                    <SpiritScoreBlocks
-                      tone="light"
-                      label={category.label}
-                      value={Number(teamScores[teamKey][category.key])}
-                      onChange={(value) => updateScore(teamKey, category.key, value)}
+                {/* Each row uses the section's full width: label above the blocks
+                    while the section is narrow, beside them once it is 30rem wide
+                    (a container query, so it follows the section, not the screen:
+                    the two team sections share the width from 768px). */}
+                <div className="@container space-y-2">
+                  {SPIRIT_CATEGORIES.map((category) => (
+                    <div
+                      key={`${teamKey}-${category.key}`}
+                      className="grid gap-1 @[30rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[30rem]:items-center @[30rem]:gap-3"
+                    >
+                      <span className="text-sm font-semibold text-[var(--sc-surface-light-ink)]">
+                        {category.label}
+                      </span>
+                      <SpiritScoreBlocks
+                        tone="light"
+                        label={category.label}
+                        value={teamScores[teamKey][category.key]}
+                        onChange={(value) => updateScore(teamKey, category.key, value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+                {/* Notes need little room, so the MVPs sit beside them. */}
+                <div className={mvpCategories.length ? "grid grid-cols-2 items-start gap-3" : ""}>
+                  <Field label="Notes" htmlFor={`${teamKey}-notes`} className="is-light">
+                    <Textarea
+                      className="is-light !min-h-[60px]"
+                      id={`${teamKey}-notes`}
+                      rows={2}
+                      value={teamScores[teamKey].notes}
+                      onChange={(event) => updateNotes(teamKey, event.target.value)}
                     />
-                  </div>
-                ))}
-                <Field label="Notes" htmlFor={`${teamKey}-notes`} className="is-light">
-                  <Textarea
-                    className="is-light !min-h-[60px]"
-                    id={`${teamKey}-notes`}
-                    rows={2}
-                    value={teamScores[teamKey].notes}
-                    onChange={(event) => updateNotes(teamKey, event.target.value)}
-                  />
-                </Field>
+                  </Field>
+                  {mvpCategories.length ? (
+                    <MvpAwards
+                      light
+                      teamName={teamKey === "teamA" ? teamLabels.teamA : teamLabels.teamB}
+                      categories={mvpCategories}
+                      candidates={mvpForMatch.candidates[teamKey]}
+                      value={mvpForMatch.selection[teamKey]}
+                      onChange={(next) =>
+                        setMvp((current) => ({ ...current, selection: { ...current.selection, [teamKey]: next } }))
+                      }
+                    />
+                  ) : null}
+                </div>
               </section>
             ))}
           </div>
 
-          {submitState.message ? (
-            <div className={`sc-alert ${submitState.variant === "success" ? "is-success" : "is-error"}`}>{submitState.message}</div>
-          ) : null}
-
-          <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={submitting} className="sc-button is-dark disabled:cursor-not-allowed">
-              {submitting ? "Submitting..." : "Submit spirit scores"}
-            </button>
-            <Link to="/scorekeeper" className="sc-button is-dark">
-              Cancel
-            </Link>
-          </div>
+          <section className={`${PAGE_SECTION} space-y-3`}>
+            {submitState.message ? (
+              <div className={`sc-alert ${submitState.variant === "success" ? "is-success" : "is-error"}`}>{submitState.message}</div>
+            ) : null}
+            <div className="flex flex-wrap gap-3">
+              <button type="submit" disabled={submitting} className="sc-button is-dark disabled:cursor-not-allowed">
+                {submitting ? "Submitting..." : "Submit spirit scores"}
+              </button>
+              <Link to="/scorekeeper" className="sc-button is-dark">
+                Cancel
+              </Link>
+            </div>
+          </section>
         </form>
       </SectionShell>
     </div>
@@ -988,9 +1123,13 @@ function normalizePersistedScoreCard(value) {
 }
 
 function normalizeSpiritCategoryValue(value) {
+  // Blank stays blank (Number(null) would read as 0).
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) {
-    return 2;
+    return null;
   }
   return Math.min(4, Math.max(0, Math.round(numeric)));
 }

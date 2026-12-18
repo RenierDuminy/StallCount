@@ -25,15 +25,20 @@ import {
   updateMatchLogEntryByTimestamp,
 } from "../../services/matchLogService";
 import { hydrateVenueLookup } from "../../services/venueService";
-import { updateScore } from "../../services/realtimeService";
 import {
   enqueueMatchLogEntry,
   listOfflineQueue,
   markOfflineQueueFailure,
   processOfflineQueue,
   removeOfflineQueueItem,
-  upsertScoreUpdate,
 } from "../../services/offlineQueue";
+import {
+  getMatchScorekeepers,
+  getMatchScoringRole,
+  joinMatchScoring,
+  subscribeMatchScoring,
+  takeOverScoring,
+} from "../../services/matchScoringService";
 import { getAccessibleScorekeeperEventIds } from "../../utils/accessControl";
 
 export const SUPABASE_SCOREKEEPER_BACKEND = {
@@ -74,7 +79,6 @@ export const SUPABASE_SCOREKEEPER_BACKEND = {
   hydrateVenueLookup,
   initialiseMatch,
   updateMatchStatus,
-  updateScore,
 
   getMatchEventDefinitions,
   getMatchLogs,
@@ -90,5 +94,13 @@ export const SUPABASE_SCOREKEEPER_BACKEND = {
   markOfflineQueueFailure,
   processOfflineQueue,
   removeOfflineQueueItem,
-  upsertScoreUpdate,
+
+  // Primary and secondary scorekeepers, and live changes from other devices
+  // (matchScoringService.js). `joinMatchScoring` reports `supported: false`
+  // until docs/scorekeeper-roles.sql is applied.
+  joinMatchScoring,
+  getMatchScoringRole,
+  takeOverScoring,
+  getMatchScorekeepers,
+  subscribeMatchScoring,
 };

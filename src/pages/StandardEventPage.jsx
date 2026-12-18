@@ -34,7 +34,7 @@ function StandardEventPage({ slug }) {
 }
 
 /*
- * Redirects for URLs moved on 2026-11-13. Retire after 2027-05-13.
+ * Redirects for URLs moved on 2026-11-13. Retire after 2027-01-13.
  * The server already 301s `/event/:slug` (vercel.json); these also cover an
  * installed PWA, whose service worker answers navigations without the server.
  */

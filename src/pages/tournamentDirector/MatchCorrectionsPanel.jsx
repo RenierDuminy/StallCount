@@ -31,6 +31,7 @@ import {
   recomputeAndPublishScore,
   invalidateAfterCorrection,
   computeInsertTimestamp,
+  getMatchLogCredits,
 } from "../../services/matchCorrectionsService";
 import {
   TOURNAMENT_DIRECTOR_SELECTED_EVENT_KEY,
@@ -44,7 +45,7 @@ import { buildGameTimeline, toTimedEntries } from "../scorekeeper/gameClock";
 import { derivePossession } from "../scorekeeper/matchLogReplay";
 
 const LIGHT_INPUT_CLASS =
-  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] shadow-sm focus:border-[var(--sc-border-strong)] focus:outline-none";
+  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] focus:border-[var(--sc-border-strong)] focus:outline-none";
 
 // Corrections are usually made after the fact, so the finished matches the
 // scorekeeper hides are exactly the ones wanted here. The service default of 24
@@ -210,9 +211,9 @@ function DeleteIcon() {
 }
 
 const ICON_BUTTON_CLASS =
-  "inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--sc-surface-light-border)] bg-white text-[var(--sc-surface-light-ink)] shadow-sm transition hover:bg-light-tint focus:outline-none focus:ring-2 focus:ring-light-primary/40 disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--sc-surface-light-border)] bg-white text-[var(--sc-surface-light-ink)] transition hover:bg-light-tint focus:outline-none focus:ring-2 focus:ring-light-primary/40 disabled:cursor-not-allowed disabled:opacity-40";
 const DELETE_ICON_BUTTON_CLASS =
-  "inline-flex h-8 w-8 items-center justify-center rounded-full border border-red-700 bg-red-600 text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex h-8 w-8 items-center justify-center rounded-full border border-red-700 bg-red-600 text-white transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:cursor-not-allowed disabled:opacity-40";
 
 // Corrections are for events under way or recently over: live events, and
 // events that ended within the past CORRECTION_WINDOW_DAYS days. Upcoming
@@ -270,6 +271,8 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
   // the remembered match before the real list arrived.
   const [matchesLoadedFor, setMatchesLoadedFor] = useState(null);
   const [logRows, setLogRows] = useState([]);
+  // Who logged each entry (log id -> name); shown, never edited.
+  const [loggedBy, setLoggedBy] = useState(() => new Map());
   const [rosters, setRosters] = useState({ teamA: [], teamB: [] });
   const [eventDefinitions, setEventDefinitions] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -400,10 +403,11 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
       setLoading(true);
       setError("");
       try {
-        const [rows, rosterA, rosterB] = await Promise.all([
+        const [rows, rosterA, rosterB, credits] = await Promise.all([
           getMatchLogs(selectedMatchId),
           teamAId ? getPlayersByTeam(teamAId, selectedEventId) : Promise.resolve([]),
           teamBId ? getPlayersByTeam(teamBId, selectedEventId) : Promise.resolve([]),
+          getMatchLogCredits(selectedMatchId).catch(() => new Map()),
         ]);
         if (!isActive()) return;
 
@@ -425,6 +429,7 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
         }
 
         setLogRows(rows);
+        setLoggedBy(credits);
         setRosters({
           teamA: rosterA,
           teamB: rosterB,
@@ -591,7 +596,7 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
     if (reason === null) return;
     runCorrection(
       () => applyLogDelete(correctionContext, log.id, { before: log, reason }),
-      "Entry deleted and score republished.",
+      "Entry deleted and score updated.",
     );
   };
 
@@ -604,12 +609,12 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
             before: payload.before,
             reason,
           }),
-        "Entry updated and score republished.",
+        "Entry updated and score updated.",
       ).then(() => setEditorState(null));
     }
     return runCorrection(
       () => applyLogInsert(correctionContext, payload.input, { reason }),
-      "Entry inserted and score republished.",
+      "Entry inserted and score updated.",
     ).then(() => setEditorState(null));
   };
 
@@ -699,11 +704,11 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
   );
 
   return (
-    <div className="space-y-4">
-      <Card variant="light" className="space-y-3 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+    <div className="space-y-3">
+      <Card variant="light" className="space-y-3 p-4">
         <SectionHeader
           title="Match corrections"
-          description="Repair the point-by-point record. The log is the source of truth for player statistics, so the published score is republished from it after every change."
+          description="Repair the point-by-point record. The log is the source of truth for the score and player statistics: the published score follows it after every change."
           action={
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -802,7 +807,7 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
 
       {selectedMatch ? (
         <>
-          <Card variant="light" className="space-y-3 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+          <Card variant="light" className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Chip variant="ghost" className="text-xs text-[var(--sc-surface-light-ink)]/80">
@@ -857,10 +862,10 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
           {/* Desktop puts the checklist beside the log so a director can read an
               issue and act on the offending row without scrolling between them.
               Below xl they stack, checklist first. */}
-          <div className="grid gap-4 xl:grid-cols-[minmax(15rem,19rem)_minmax(0,1fr)] xl:items-start">
+          <div className="grid gap-3 xl:grid-cols-[minmax(15rem,19rem)_minmax(0,1fr)] xl:items-start">
             <Card
               variant="light"
-              className="space-y-2 p-4 shadow-md shadow-[rgba(8,25,21,0.06)] xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
+              className="space-y-2 p-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
             >
               <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">
                 Detected issues
@@ -934,7 +939,7 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
               )}
             </Card>
 
-            <Card variant="light" className="space-y-3 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+            <Card variant="light" className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sc-surface-light-ink)]/70">
                 Match log
@@ -1005,6 +1010,11 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
                         <td className={`whitespace-nowrap px-1 sm:px-2 ${pad} ${rowText}`}>
                           {formatClock(row.timestamp)}
                           <GameClockNote clockAt={gameClockAt} timestamp={row.timestamp} dark={isDarkRow} />
+                          {loggedBy.get(row.id) ? (
+                            <p className={`text-xs font-normal ${isDarkRow ? "text-white/80" : "text-black/70"}`}>
+                              Logged by {loggedBy.get(row.id)}
+                            </p>
+                          ) : null}
                         </td>
                         <td className={`px-1 text-center text-base sm:px-2 ${pad}`}>
                           <span aria-label={row.description || "Event"} title={row.description || "Event"}>
@@ -1134,6 +1144,9 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
                             {row.teamLabel && row.teamLabel !== "-" ? ` · ${row.teamLabel}` : ""}
                             {row.gap !== "-" ? ` · +${row.gap}` : ""}
                           </p>
+                          {loggedBy.get(row.id) ? (
+                            <p className="text-xs opacity-80">Logged by {loggedBy.get(row.id)}</p>
+                          ) : null}
                         </div>
                       </div>
                       {row.isScore ? (
@@ -1200,6 +1213,7 @@ export default function MatchCorrectionsPanel({ eventsList = [], eventsReady = t
           match={selectedMatch}
           rosters={rosterOptions}
           eventDefinitions={eventDefinitions}
+          loggedBy={editorState.log?.id ? loggedBy.get(editorState.log.id) || null : null}
           saving={saving}
           onCancel={() => setEditorState(null)}
           onSubmit={handleEditorSubmit}

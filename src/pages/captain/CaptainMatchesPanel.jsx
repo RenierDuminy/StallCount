@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { SectionHeader } from "../../components/ui/primitives";
 import {
   confirmMatchResult,
@@ -15,7 +16,17 @@ import {
   isInProgressStatus,
 } from "../../constants/statusCodes";
 import { SPIRIT_DIMENSIONS, SPIRIT_MAX_SCORE } from "../../utils/spirit";
+import {
+  getEventMvpConfig,
+  getMatchMvps,
+  getMvpCandidates,
+  getMvpCategories,
+  mvpSelection,
+  saveCaptainMatchMvps,
+} from "../../services/matchMvpService";
+import { formatPlayerLabel } from "../../utils/playerList";
 import CaptainSpiritEditor from "./CaptainSpiritEditor";
+import { matchPath } from "../../utils/links";
 import { useAuth } from "../../context/AuthContext";
 
 // ---------------------------------------------------------------------------
@@ -141,6 +152,11 @@ const LockIcon = (props) => (
     <path d="M8 11V7a4 4 0 0 1 8 0v4" />
   </Icon>
 );
+const ChevronIcon = (props) => (
+  <Icon {...props}>
+    <path d="m9 6 6 6-6 6" />
+  </Icon>
+);
 const RefreshIcon = (props) => (
   <Icon {...props}>
     <path d="M21 12a9 9 0 1 1-2.64-6.36" />
@@ -179,7 +195,7 @@ function SummaryStat({ value, label, emphasis = false }) {
 
 function MatchMeta({ match }) {
   return (
-    <p className="truncate text-xs text-ink-muted">
+    <p className="min-w-0 break-words text-xs text-ink-muted">
       {formatDate(match.start_time)}
       {match.start_time ? ` · ${formatTime(match.start_time)}` : ""}
       {match.venue?.name ? ` · ${match.venue.name}` : ""}
@@ -222,66 +238,117 @@ function Checkpoint({ done, label, detail, alignRight = false }) {
       </span>
       <div className="min-w-0 leading-tight">
         <p className={`text-xs font-semibold sm:text-xs ${done ? "text-ink" : "text-ink-muted"}`}>{label}</p>
-        {detail ? <p className="truncate text-xs text-ink-muted">{detail}</p> : null}
+        {detail ? <p className="break-words text-xs text-ink-muted">{detail}</p> : null}
       </div>
     </div>
   );
 }
 
-/** Side column: one team's name, the spirit score that team GAVE, and its confirmation. */
-function TeamSide({ team, won, spirit, confirmedAt, alignRight = false }) {
+/** One team's name in the result line; bold for the winner. */
+function TeamName({ team, won, alignRight = false }) {
   return (
-    <div className={`min-w-0 space-y-2 sm:space-y-2.5 ${alignRight ? "text-right" : ""}`}>
-      <p
-        className={`line-clamp-2 break-words text-sm leading-snug sm:text-lg ${
-          won ? "font-bold" : "font-medium"
-        } text-ink`}
-      >
-        {teamName(team)}
-      </p>
-      <div className={`flex flex-col gap-1.5 sm:gap-2 ${alignRight ? "items-end" : "items-start"}`}>
-        <Checkpoint
-          done={Boolean(spirit)}
-          label="Spirit given"
-          detail={spirit === "Submitted" ? "Shown after yours" : spirit || "Not submitted"}
-          alignRight={alignRight}
-        />
-        <Checkpoint
-          done={Boolean(confirmedAt)}
-          label={confirmedAt ? "Confirmed" : "Pending confirmation"}
-          detail={confirmedAt ? formatStamp(confirmedAt) : null}
-          alignRight={alignRight}
-        />
-      </div>
-    </div>
+    <p
+      className={`min-w-0 break-words text-sm leading-snug sm:text-lg ${won ? "font-bold" : "font-medium"} text-ink ${
+        alignRight ? "text-right" : ""
+      }`}
+    >
+      {teamName(team)}
+    </p>
   );
 }
 
-function Scoreboard({ match, info, sides }) {
+/** One team's sign-off: the spirit score it GAVE, and its confirmation. */
+function SideCheckpoints({ spirit, confirmedAt, alignRight = false }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-3 sm:items-center sm:gap-6">
-      <TeamSide team={info.own} won={sides.ownWon} spirit={sides.ownSpirit} confirmedAt={info.ownConfirmedAt} />
-      <div className="flex flex-col items-center gap-1">
-        <p className="flex items-center gap-1.5 text-3xl font-semibold tabular-nums text-ink sm:gap-3 sm:text-4xl">
-          <span className={!sides.ownWon && info.concluded ? "text-ink-muted" : ""}>{info.ownScore}</span>
-          <span className="text-lg text-ink-muted sm:text-xl">–</span>
-          <span className={!sides.opponentWon && info.concluded ? "text-ink-muted" : ""}>{info.opponentScore}</span>
-        </p>
-        <StatusTag status={match.status} />
-      </div>
-      <TeamSide
-        team={info.opponent}
-        won={sides.opponentWon}
-        spirit={sides.opponentSpirit}
-        confirmedAt={info.opponentConfirmedAt}
-        alignRight
+    <div className={`flex min-w-0 flex-col gap-1.5 sm:gap-2 ${alignRight ? "items-end" : "items-start"}`}>
+      <Checkpoint
+        done={Boolean(spirit)}
+        label="Spirit given"
+        detail={spirit === "Submitted" ? "Shown after yours" : spirit || "Not submitted"}
+        alignRight={alignRight}
+      />
+      <Checkpoint
+        done={Boolean(confirmedAt)}
+        label={confirmedAt ? "Confirmed" : "Pending confirmation"}
+        detail={confirmedAt ? formatStamp(confirmedAt) : null}
+        alignRight={alignRight}
       />
     </div>
   );
 }
 
+/** The MVPs this team gave its opponent, as one line; nothing when none. */
+function MvpsGivenLine({ categories, awards }) {
+  const named = categories
+    .map((category) => ({ category, row: awards?.[category.key] }))
+    .filter(({ row }) => row?.player);
+  if (!named.length) return null;
+  return (
+    <p className="text-xs text-ink-muted">
+      {named.map(({ category, row }, index) => (
+        <span key={category.key}>
+          {index > 0 ? " · " : ""}
+          {category.label}: <span className="text-ink">{formatPlayerLabel(row.player)}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/**
+ * Own team | score | opponent, with each side's sign-off underneath in two
+ * half-width columns, so on a phone the ticks never share a narrow third of
+ * the width with the score.
+ */
+function Scoreboard({ match, info, sides }) {
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-6">
+        <TeamName team={info.own} won={sides.ownWon} />
+        <div className="flex flex-col items-center gap-1">
+          <p className="flex items-center gap-1.5 text-3xl font-semibold tabular-nums text-ink sm:gap-3 sm:text-4xl">
+            <span className={!sides.ownWon && info.concluded ? "text-ink-muted" : ""}>{info.ownScore}</span>
+            <span className="text-lg text-ink-muted sm:text-xl">–</span>
+            <span className={!sides.opponentWon && info.concluded ? "text-ink-muted" : ""}>{info.opponentScore}</span>
+          </p>
+          <StatusTag status={match.status} />
+        </div>
+        <TeamName team={info.opponent} won={sides.opponentWon} alignRight />
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-6">
+        <SideCheckpoints spirit={sides.ownSpirit} confirmedAt={info.ownConfirmedAt} />
+        <SideCheckpoints spirit={sides.opponentSpirit} confirmedAt={info.opponentConfirmedAt} alignRight />
+      </div>
+    </div>
+  );
+}
+
+/** Date line over a match, with a link to its match page on the right. */
+function EntryHeader({ match, children }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <MatchMeta match={match} />
+      <div className="flex shrink-0 items-center gap-3">
+        {children}
+        <Link
+          to={matchPath(match.id)}
+          className="inline-flex items-center gap-0.5 text-xs font-semibold text-ink hover:underline"
+        >
+          Match page
+          <ChevronIcon className="h-3.5 w-3.5" strokeWidth={2.5} />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 /** Desktop: blocker text on the left, both actions inline on the right. */
-function DesktopActions({ info, busy, onEditSpirit, onConfirm }) {
+function spiritButtonLabel(info, withMvps) {
+  if (withMvps) return info.spiritGiven ? "Edit spirit score & MVPs" : "Enter spirit score & MVPs";
+  return info.spiritGiven ? "Edit spirit score" : "Enter spirit score";
+}
+
+function DesktopActions({ info, busy, onEditSpirit, onConfirm, withMvps }) {
   return (
     <div className="hidden flex-wrap items-center justify-between gap-2 border-t border-dashed border-border pt-3 lg:flex">
       {info.locked ? (
@@ -292,7 +359,7 @@ function DesktopActions({ info, busy, onEditSpirit, onConfirm }) {
           <div className="flex flex-wrap items-center gap-2">
             {info.canEditSpirit ? (
               <button type="button" onClick={onEditSpirit} disabled={busy} className="sc-button is-ghost text-xs">
-                {info.spiritGiven ? "Edit spirit score" : "Enter spirit score"}
+                {spiritButtonLabel(info, withMvps)}
               </button>
             ) : null}
             <button
@@ -315,7 +382,7 @@ function DesktopActions({ info, busy, onEditSpirit, onConfirm }) {
  * Confirm button is noise on a phone, so it appears only once confirming is
  * actually possible.
  */
-function MobileActions({ info, busy, onEditSpirit, onConfirm }) {
+function MobileActions({ info, busy, onEditSpirit, onConfirm, withMvps }) {
   return (
     <div className="space-y-2 border-t border-dashed border-border pt-3 lg:hidden">
       {info.locked ? (
@@ -333,7 +400,7 @@ function MobileActions({ info, busy, onEditSpirit, onConfirm }) {
               disabled={busy}
               className="w-full py-1.5 text-center text-xs font-semibold text-ink-muted underline-offset-2 hover:text-ink hover:underline"
             >
-              Edit spirit score
+              {spiritButtonLabel(info, withMvps)}
             </button>
           ) : null}
         </>
@@ -341,7 +408,7 @@ function MobileActions({ info, busy, onEditSpirit, onConfirm }) {
         <>
           <p className="text-xs text-ink-muted">Next: score {teamName(info.opponent)}&apos;s spirit.</p>
           <button type="button" onClick={onEditSpirit} disabled={busy} className="sc-button w-full disabled:cursor-not-allowed">
-            Enter spirit score
+            {spiritButtonLabel(info, withMvps)}
           </button>
         </>
       ) : (
@@ -349,7 +416,7 @@ function MobileActions({ info, busy, onEditSpirit, onConfirm }) {
           <p className="text-xs text-ink-muted">{info.confirmBlocker || "Nothing to do yet."}</p>
           {info.canEditSpirit ? (
             <button type="button" onClick={onEditSpirit} disabled={busy} className="sc-button is-ghost w-full">
-              Edit spirit score
+              {spiritButtonLabel(info, withMvps)}
             </button>
           ) : null}
         </>
@@ -363,18 +430,18 @@ function MobileActions({ info, busy, onEditSpirit, onConfirm }) {
 // ---------------------------------------------------------------------------
 
 /** A played match: a flat entry in its section, separated from the next by a rule. */
-function ResultEntry({ match, info, editing, busy, onEditSpirit, onCancelSpirit, onSaveSpirit, onConfirm }) {
+function ResultEntry({ match, info, editing, busy, onEditSpirit, onCancelSpirit, onSaveSpirit, onConfirm, mvp }) {
   const sides = describeSides(info);
+  const withMvps = mvp.categories.length > 0;
   return (
-    <li className="py-4 first:pt-3">
+    <li className="rounded-lg border border-border p-3 sm:p-4">
       {editing ? (
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <MatchMeta match={match} />
+          <EntryHeader match={match}>
             <span className="text-sm font-semibold tabular-nums text-ink">
               {info.ownScore}–{info.opponentScore}
             </span>
-          </div>
+          </EntryHeader>
           <div className="border-l-2 border-accent pl-3 sm:pl-4">
             <CaptainSpiritEditor
               opponentName={teamName(info.opponent)}
@@ -382,16 +449,21 @@ function ResultEntry({ match, info, editing, busy, onEditSpirit, onCancelSpirit,
               saving={busy}
               onSave={onSaveSpirit}
               onCancel={onCancelSpirit}
+              mvpCategories={mvp.categories}
+              mvpCandidates={mvp.candidates}
+              mvpExisting={mvp.selection}
+              mvpError={mvp.rosterError}
             />
           </div>
         </div>
       ) : (
         <>
           <div className="space-y-3">
-            <MatchMeta match={match} />
+            <EntryHeader match={match} />
             <Scoreboard match={match} info={info} sides={sides} />
-            <DesktopActions info={info} busy={busy} onEditSpirit={onEditSpirit} onConfirm={onConfirm} />
-            <MobileActions info={info} busy={busy} onEditSpirit={onEditSpirit} onConfirm={onConfirm} />
+            {withMvps ? <MvpsGivenLine categories={mvp.categories} awards={mvp.given} /> : null}
+            <DesktopActions info={info} busy={busy} onEditSpirit={onEditSpirit} onConfirm={onConfirm} withMvps={withMvps} />
+            <MobileActions info={info} busy={busy} onEditSpirit={onEditSpirit} onConfirm={onConfirm} withMvps={withMvps} />
           </div>
         </>
       )}
@@ -399,45 +471,46 @@ function ResultEntry({ match, info, editing, busy, onEditSpirit, onCancelSpirit,
   );
 }
 
-/** Upcoming / in-progress / canceled fixtures: nothing to sign off yet, so a plain table. */
-function FixtureTable({ items }) {
+/**
+ * Upcoming / in-progress / cancelled fixtures: nothing to sign off yet, so each
+ * is one tappable block that opens its match page.
+ */
+function FixtureList({ items }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="text-xs uppercase tracking-[0.12em] text-ink-muted">
-          <tr className="border-b border-border/70">
-            <th className="py-2 pr-3 text-left font-semibold">Date</th>
-            <th className="px-3 py-2 text-left font-semibold">Opponent</th>
-            <th className="hidden px-3 py-2 text-left font-semibold sm:table-cell">Venue</th>
-            <th className="px-3 py-2 text-right font-semibold">Score</th>
-            <th className="py-2 pl-3 text-right font-semibold">Status</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {items.map(({ match, info }) => {
-            const started = isInProgressStatus(match.status);
-            return (
-              <tr key={match.id}>
-                <td className="whitespace-nowrap py-2 pr-3 text-xs text-ink-muted">
-                  {formatDate(match.start_time)}
-                  <span className="block">{formatTime(match.start_time)}</span>
-                </td>
-                <td className="px-3 py-2 font-medium text-ink">{teamName(info.opponent)}</td>
-                <td className="hidden px-3 py-2 text-xs text-ink-muted sm:table-cell">
-                  {match.venue?.name || "—"}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink">
-                  {started ? `${info.ownScore}–${info.opponentScore}` : "—"}
-                </td>
-                <td className="whitespace-nowrap py-2 pl-3 text-right">
-                  <StatusTag status={match.status} />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ul className="space-y-2 pt-2">
+      {items.map(({ match, info }) => {
+        const started = isInProgressStatus(match.status);
+        return (
+          <li key={match.id}>
+            <Link
+              to={matchPath(match.id)}
+              className="flex items-center gap-3 rounded-lg border border-border p-3 transition hover:border-border-strong hover:bg-white/5 sm:p-4"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-start justify-between gap-3">
+                  <MatchMeta match={match} />
+                  <span className="shrink-0">
+                    <StatusTag status={match.status} />
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="min-w-0 break-words text-base font-semibold text-ink">
+                    <span className="font-normal text-ink-muted">vs </span>
+                    {teamName(info.opponent)}
+                  </p>
+                  {started ? (
+                    <span className="shrink-0 text-base font-semibold tabular-nums text-ink">
+                      {info.ownScore}–{info.opponentScore}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <ChevronIcon className="h-4 w-4 text-ink-muted" strokeWidth={2.5} />
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -476,19 +549,30 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
   const [alert, setAlert] = useState(null);
   const [editingMatchId, setEditingMatchId] = useState("");
   const [busyMatchId, setBusyMatchId] = useState("");
+  const [mvpCategories, setMvpCategories] = useState([]);
+  const [mvpsByKey, setMvpsByKey] = useState(() => new Map());
+  // Opponent rosters for the MVP picker, read when an editor first opens.
+  const [rostersByTeam, setRostersByTeam] = useState({});
+  const [rosterErrors, setRosterErrors] = useState({});
 
   const load = useCallback(async () => {
     if (!selectedEventId || !teamId) {
       setMatches([]);
       setSpiritByKey(new Map());
+      setMvpCategories([]);
+      setMvpsByKey(new Map());
       return;
     }
     setLoading(true);
     try {
       const rows = await getTeamMatchesForEvent(selectedEventId, teamId);
       const spirit = await getSpiritScoresForMatches(rows.map((row) => row.id));
+      const categories = getMvpCategories(await getEventMvpConfig(selectedEventId));
+      const mvps = categories.length ? await getMatchMvps(rows.map((row) => row.id)) : new Map();
       setMatches(rows);
       setSpiritByKey(spirit);
+      setMvpCategories(categories);
+      setMvpsByKey(mvps);
     } catch (err) {
       setAlert({ tone: "error", message: describeCaptainError(err, "Loading your matches") });
     } finally {
@@ -499,8 +583,36 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
   useEffect(() => {
     setAlert(null);
     setEditingMatchId("");
+    setRostersByTeam({});
+    setRosterErrors({});
     load();
   }, [load]);
+
+  function openEditor(match, info) {
+    setEditingMatchId(match.id);
+    const opponentId = info.opponent?.id ? String(info.opponent.id) : "";
+    if (!mvpCategories.length || !opponentId || rostersByTeam[opponentId]) return;
+    setRosterErrors((current) => ({ ...current, [opponentId]: "" }));
+    getMvpCandidates(selectedEventId, opponentId)
+      .then((players) => setRostersByTeam((current) => ({ ...current, [opponentId]: players })))
+      .catch((err) =>
+        setRosterErrors((current) => ({
+          ...current,
+          [opponentId]: describeCaptainError(err, "Loading the opponent's roster"),
+        })),
+      );
+  }
+
+  function mvpPropsFor(match, info) {
+    const opponentId = info.opponent?.id ? String(info.opponent.id) : "";
+    return {
+      categories: mvpCategories,
+      candidates: rostersByTeam[opponentId] || null,
+      rosterError: rosterErrors[opponentId] || "",
+      given: mvpsByKey.get(`${match.id}:${opponentId}`) || null,
+      selection: mvpSelection(mvpsByKey, match.id, opponentId),
+    };
+  }
 
   const grouped = useMemo(() => {
     const groups = { action: [], upcoming: [], confirmed: [], closed: [] };
@@ -527,14 +639,27 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
     return false;
   }
 
-  async function handleSaveSpirit(match, scores) {
+  async function handleSaveSpirit(match, scores, mvps) {
     if (!guard()) return;
     setBusyMatchId(match.id);
     setAlert(null);
     try {
       await saveCaptainSpiritScore(match, teamId, scores);
+      if (mvpCategories.length) {
+        try {
+          await saveCaptainMatchMvps(match, teamId, mvps);
+        } catch (mvpError) {
+          setEditingMatchId("");
+          setAlert({
+            tone: "error",
+            message: `Spirit score saved, but the MVPs were not: ${describeCaptainError(mvpError, "Saving the MVPs")}`,
+          });
+          await load();
+          return;
+        }
+      }
       setEditingMatchId("");
-      setAlert({ tone: "success", message: "Spirit score saved." });
+      setAlert({ tone: "success", message: mvpCategories.length ? "Spirit score and MVPs saved." : "Spirit score saved." });
       await load();
     } catch (err) {
       setAlert({ tone: "error", message: describeCaptainError(err, "Saving the spirit score") });
@@ -547,7 +672,9 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
     if (!guard()) return;
     const confirmed = window.confirm(
       `Confirm the result ${teamName(info.own)} ${info.ownScore} – ${info.opponentScore} ${teamName(info.opponent)}?\n\n` +
-        "Once confirmed you can no longer change your spirit score for this match.",
+        (mvpCategories.length
+          ? "Once confirmed you can no longer change your spirit score or MVPs for this match."
+          : "Once confirmed you can no longer change your spirit score for this match."),
     );
     if (!confirmed) return;
 
@@ -570,7 +697,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
   }
 
   const renderResults = (items) => (
-    <ul className="divide-y divide-border">
+    <ul className="space-y-3 pt-2">
       {items.map(({ match, info }) => (
         <ResultEntry
           key={match.id}
@@ -578,10 +705,11 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
           info={info}
           editing={editingMatchId === match.id}
           busy={busyMatchId === match.id}
-          onEditSpirit={() => setEditingMatchId(match.id)}
+          onEditSpirit={() => openEditor(match, info)}
           onCancelSpirit={() => setEditingMatchId("")}
           onSaveSpirit={(scores) => handleSaveSpirit(match, scores)}
           onConfirm={() => handleConfirm(match, info)}
+          mvp={mvpPropsFor(match, info)}
         />
       ))}
     </ul>
@@ -592,7 +720,11 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
       <div className="flex flex-wrap items-start justify-between gap-3">
         <SectionHeader
           title="Match results & spirit"
-          description="After each match, submit your spirit score for the opposing team and confirm the result. A result is final once both captains have confirmed it."
+          description={
+            mvpCategories.length
+              ? "After each match, submit your spirit score and MVPs for the opposing team and confirm the result. A result is final once both captains have confirmed it."
+              : "After each match, submit your spirit score for the opposing team and confirm the result. A result is final once both captains have confirmed it."
+          }
         />
         {teamId ? (
           <button
@@ -634,7 +766,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
 
           {grouped.upcoming.length > 0 ? (
             <MatchSection id="upcoming" title="Upcoming & in progress" count={grouped.upcoming.length}>
-              <FixtureTable items={grouped.upcoming} />
+              <FixtureList items={grouped.upcoming} />
             </MatchSection>
           ) : null}
 
@@ -646,7 +778,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
 
           {grouped.closed.length > 0 ? (
             <MatchSection id="closed" title="Cancelled & forfeited" count={grouped.closed.length}>
-              <FixtureTable items={grouped.closed} />
+              <FixtureList items={grouped.closed} />
             </MatchSection>
           ) : null}
         </>

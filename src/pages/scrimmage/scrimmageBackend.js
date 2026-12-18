@@ -108,13 +108,58 @@ function writeStore(next) {
   }
 }
 
+// The statuses the log moves; any other (completed, halftime, a forfeit,
+// cancelled) is left alone. Same rule as the database's recompute_match_from_log.
+const LOG_OWNED_STATUSES = new Set(["scheduled", "initialized", "postponed", "live", "finished"]);
+
+/**
+ * The match row's score and status, worked out from its log: what the
+ * database does for a real match (recompute_match_from_log in
+ * docs/match-score-from-log.sql). Keep the two in step.
+ */
+function recountFromLog(store) {
+  const codes = (row) => EVENT_BY_ID.get(row.event_type_id)?.code;
+  let scoreA = 0;
+  let scoreB = 0;
+  let started = false;
+  let ended = false;
+  store.logs.forEach((row) => {
+    if (row.match_id !== store.match.id) return;
+    const code = codes(row);
+    if (code === MATCH_LOG_EVENT_CODES.SCORE || code === MATCH_LOG_EVENT_CODES.CALAHAN) {
+      if (row.team_id === store.match.team_a?.id) scoreA += 1;
+      else if (row.team_id === store.match.team_b?.id) scoreB += 1;
+    } else if (code === MATCH_LOG_EVENT_CODES.MATCH_END) {
+      ended = true;
+    }
+    // Any entry means the match is under way (a match_start that is still
+    // queued must not leave a scored match reading "initialised").
+    started = true;
+  });
+  const status = String(store.match.status || "").toLowerCase();
+  // No point logged and not live: an untracked match keeps its stored score
+  // (the database's rule; a scrimmage always tracks, so this is for symmetry).
+  const untracked = scoreA + scoreB === 0 && status !== "live" && status !== "halftime";
+  const match = untracked
+    ? { ...store.match }
+    : { ...store.match, score_a: scoreA, score_b: scoreB };
+  // Forwards only, as in the database: any entry -> live, match_end -> finished.
+  if (LOG_OWNED_STATUSES.has(status)) {
+    if (ended) match.status = "finished";
+    else if (started && status !== "finished") match.status = "live";
+  }
+  return { ...store, match };
+}
+
 function update(mutator) {
   const current = readStore();
-  const next = mutator({
-    match: { ...current.match },
-    players: { ...current.players },
-    logs: [...current.logs],
-  });
+  const next = recountFromLog(
+    mutator({
+      match: { ...current.match },
+      players: { ...current.players },
+      logs: [...current.logs],
+    }),
+  );
   writeStore(next);
   return next;
 }
@@ -298,13 +343,6 @@ export const SCRIMMAGE_BACKEND = {
     return clone(next.match);
   },
 
-  async updateScore(matchId, scoreA, scoreB) {
-    update((store) => {
-      if (store.match.id === matchId) store.match = { ...store.match, score_a: scoreA, score_b: scoreB };
-      return store;
-    });
-  },
-
   async getMatchEventDefinitions() {
     return EVENT_DEFINITIONS.map((entry) => ({ ...entry }));
   },
@@ -410,5 +448,19 @@ export const SCRIMMAGE_BACKEND = {
     return { processed: 0, failed: 0 };
   },
   async removeOfflineQueueItem() {},
-  async upsertScoreUpdate() {},
+
+  // One device, one scorekeeper: there is nobody to share the match with.
+  async joinMatchScoring() {
+    return { supported: false, primaryId: null, isStaff: false };
+  },
+  async getMatchScoringRole() {
+    return { supported: false, primaryId: null, isStaff: false };
+  },
+  async takeOverScoring() {},
+  async getMatchScorekeepers() {
+    return null;
+  },
+  subscribeMatchScoring() {
+    return () => {};
+  },
 };

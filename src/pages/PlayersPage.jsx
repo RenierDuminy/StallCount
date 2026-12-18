@@ -31,7 +31,7 @@ function getStatRowTeam(row) {
 /**
  * `/players`: player statistics. With no event, it asks for one. An old
  * `/players?eventId=` link (before 2026-11-20) redirects to the event's own
- * address, keeping `?divisionId=`; retire after 2027-05-20.
+ * address, keeping `?divisionId=`; retire after 2027-01-20.
  */
 export default function PlayersRoute() {
   const [searchParams] = useSearchParams();

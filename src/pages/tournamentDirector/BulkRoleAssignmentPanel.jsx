@@ -14,7 +14,7 @@ import {
 } from "../../utils/roleScope";
 
 const LIGHT_INPUT_CLASS =
-  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] shadow-sm focus:border-[var(--sc-border-strong)] focus:outline-none";
+  "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] focus:border-[var(--sc-border-strong)] focus:outline-none";
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_PAGE_SIZE = 8;
 
@@ -260,14 +260,14 @@ export default function BulkRoleAssignmentPanel({ eventId, onAssigned }) {
 
   if (!eventId) {
     return (
-      <Card variant="light" className="space-y-2 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+      <Card variant="light" className="space-y-2 p-4">
         <p className="text-sm text-[var(--sc-surface-light-ink)]/70">Select an event above first.</p>
       </Card>
     );
   }
 
   return (
-    <Card variant="light" className="space-y-4 p-4 shadow-md shadow-[rgba(8,25,21,0.06)]">
+    <Card variant="light" className="space-y-4 p-4">
       <div className="space-y-1">
         <p className="text-sm font-semibold text-[var(--sc-surface-light-ink)]">Add users</p>
         <p className="text-xs text-[var(--sc-surface-light-ink)]/70">

@@ -22,6 +22,32 @@ const CODE_HINTS = {
   PGRST204: { label: "column missing", advice: "The database schema is out of date. Contact an admin." },
 };
 
+// Hints raised by the scorekeeper rules in the database; their messages are
+// written for the scorekeeper.
+const SCORING_ROLE_HINTS = new Set([
+  "not_primary_scorekeeper",
+  "match_closed",
+  "score_team_locked",
+  "score_type_locked",
+]);
+
+/**
+ * Why the database refused a new log entry for good, or null: "not_primary"
+ * (made after someone else took over scoring) or "match_closed" (a former
+ * primary's queued entry arriving after the match was closed out). Such an
+ * entry is never retried.
+ */
+export function scoringRefusalReason(error) {
+  const hint = String(error?.hint || "");
+  if (hint === "not_primary_scorekeeper") return "not_primary";
+  if (hint === "match_closed") return "match_closed";
+  return null;
+}
+
+export function isNotPrimaryScorekeeperError(error) {
+  return scoringRefusalReason(error) !== null;
+}
+
 const HTTP_HINTS = {
   400: { label: "rejected by server", advice: "The request was malformed." },
   401: { label: "not signed in", advice: "Sign in again to continue." },
@@ -140,6 +166,12 @@ export function describeError(error, options = {}) {
         "public.match_status doesn't have this code — it was likely renamed in the " +
         "database without updating src/constants/statusCodes.js to match."
     );
+  }
+
+  // The primary/secondary scorekeeper rules (docs/scorekeeper-roles.sql) say
+  // in plain words what was refused and what to do instead.
+  if (SCORING_ROLE_HINTS.has(String(error?.hint || ""))) {
+    return `${prefix}: ${String(error?.message || "").trim()}`;
   }
 
   const hint = code ? CODE_HINTS[code] : null;

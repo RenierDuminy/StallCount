@@ -66,6 +66,14 @@ const INITIAL_EVENT = {
 const DEFAULT_RULES = {
   format: "wfdfChampionship",
   division: "mixed",
+  // MVPs each team names for its opponent (match_mvps; matchMvpService.js):
+  // one of None / Single MVP / Male & Female / Spirit (MVP_SETTING_OPTIONS):
+  // `mode` "none", "per_team" or "per_team_by_gender", and `spiritMvp` true
+  // only with mode "none" (a Spirit MVP only).
+  mvp: {
+    mode: "none",
+    spiritMvp: false,
+  },
   clock: {
     isRunningGameClockEnabled: true,
   },
@@ -126,6 +134,23 @@ const DEFAULT_RULES = {
       fourMaleMeansMalePull: true,
     },
   },
+};
+
+// The wizard's MVPs drop-down, stored as mvp.mode + mvp.spiritMvp. Exactly
+// these four (user's decision, 2026-12-18): "Spirit" is a Spirit MVP only.
+const MVP_SETTING_OPTIONS = [
+  { value: "none", label: "None", mode: "none", spiritMvp: false },
+  { value: "per_team", label: "Single MVP", mode: "per_team", spiritMvp: false },
+  { value: "per_team_by_gender", label: "Male & Female", mode: "per_team_by_gender", spiritMvp: false },
+  { value: "none+spirit", label: "Spirit", mode: "none", spiritMvp: true },
+];
+
+// The drop-down value for stored rules (a playing MVP wins over spiritMvp,
+// as in getMvpConfig).
+const getMvpSettingValue = (mvp) => {
+  const mode = mvp?.mode === "per_team" || mvp?.mode === "per_team_by_gender" ? mvp.mode : "none";
+  if (mode !== "none") return mode;
+  return mvp?.spiritMvp === true ? "none+spirit" : "none";
 };
 
 const cloneDefaultRules = () => JSON.parse(JSON.stringify(DEFAULT_RULES));
@@ -203,10 +228,26 @@ const dropRetiredCapKeys = (rules) => {
   return rules;
 };
 
+// The four MVP settings are exclusive: a Spirit MVP only when there is no
+// playing MVP. `mvp.spirit`, used briefly on 2026-12-18, is dropped, and a
+// stored spiritMvp beside a playing MVP is cleared, so a save stores exactly
+// what the drop-down shows. Same reading as getMvpConfig in matchMvpService.js.
+const convertLegacyMvpRules = (rules) => {
+  if (rules?.mvp && typeof rules.mvp === "object") {
+    delete rules.mvp.spirit;
+    if (rules.mvp.mode === "per_team" || rules.mvp.mode === "per_team_by_gender") {
+      rules.mvp.spiritMvp = false;
+    }
+  }
+  return rules;
+};
+
 const buildRulesFromConfig = (value) => {
   const parsed = parseRulesConfig(value);
-  return dropRetiredCapKeys(
-    parsed ? mergeRuleDefaults(cloneDefaultRules(), parsed) : cloneDefaultRules()
+  return convertLegacyMvpRules(
+    dropRetiredCapKeys(
+      parsed ? mergeRuleDefaults(cloneDefaultRules(), parsed) : cloneDefaultRules()
+    ),
   );
 };
 const INITIAL_VENUE_FORM = {
@@ -845,6 +886,8 @@ const RULE_DIVISION_LABELS = { mixed: "Mixed", open: "Open", openWomen: "Open/Wo
 const RULE_ENUM_LABELS = {
   addOneToHighest: "Add one to highest",
   none: "None",
+  per_team: "Single MVP",
+  per_team_by_gender: "Male & Female",
   A: "A (ABBA)",
   B: "B (Custom)",
   secondDiscFlipWinner: "Second disc flip winner",
@@ -855,6 +898,8 @@ const RULE_ENUM_LABELS = {
 // Every rule the Game configuration form edits, with its label there. The
 // outline lists the ones that differ from the WFDF championship defaults.
 const RULE_SUMMARY_FIELDS = [
+  { path: ["mvp", "mode"], label: "MVPs" },
+  { path: ["mvp", "spiritMvp"], label: "Spirit MVP" },
   { path: ["game", "pointTarget"], label: "Point target" },
   { path: ["game", "timeCapMinutes"], label: "Time cap", unit: "min" },
   { path: ["game", "timeCapTargetMode"], label: "Time cap target mode" },
@@ -3411,6 +3456,30 @@ export default function EventSetupWizardPage() {
               <option value="open">Open</option>
               <option value="openWomen">Open/Women</option>
               <option value="women">Women</option>
+            </select>
+          </label>
+          <label className="sc-fieldset">
+            <span className="sc-field-label">
+              MVPs
+            </span>
+            <span className="sc-field-hint">
+              After each match, each team names its opponent&apos;s MVPs with the spirit score.
+            </span>
+            <select
+              className="sc-input"
+              value={getMvpSettingValue(rules.mvp)}
+              onChange={(event) => {
+                const option = MVP_SETTING_OPTIONS.find((entry) => entry.value === event.target.value);
+                if (option) {
+                  setRuleValue(["mvp"], { ...rules.mvp, mode: option.mode, spiritMvp: option.spiritMvp });
+                }
+              }}
+            >
+              {MVP_SETTING_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
         </div>

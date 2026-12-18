@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Field, Textarea } from "../../components/ui/primitives";
 import SpiritScoreBlocks, { SpiritScaleLegend } from "../../components/SpiritScoreBlocks";
+import MvpAwards from "../../components/MvpAwards";
 import { SPIRIT_DIMENSIONS, SPIRIT_MAX_SCORE, SPIRIT_SCALE } from "../../utils/spirit";
 
 // WFDF neutral default: 2 ("good") in every category.
@@ -23,9 +24,24 @@ function initialScores(existing) {
  *
  * The 0–4 control is the shared SpiritScoreBlocks, also used by the Spirit
  * Scores page (in its light tone).
+ *
+ * When the event records MVPs (`mvpCategories` not empty), the opponent's
+ * MVPs are picked here too and saved with the score: `onSave(scores, mvps)`.
  */
-export default function CaptainSpiritEditor({ opponentName, existing, saving, onSave, onCancel }) {
+export default function CaptainSpiritEditor({
+  opponentName,
+  existing,
+  saving,
+  onSave,
+  onCancel,
+  mvpCategories = [],
+  mvpCandidates = null,
+  mvpExisting = null,
+  mvpError = "",
+}) {
   const [scores, setScores] = useState(() => initialScores(existing));
+  const [mvps, setMvps] = useState(() => ({ ...(mvpExisting || {}) }));
+  const mvpLoading = mvpCategories.length > 0 && !mvpCandidates && !mvpError;
 
   const total = useMemo(
     () => SPIRIT_DIMENSIONS.reduce((sum, { key }) => sum + (scores[key] || 0), 0),
@@ -39,7 +55,7 @@ export default function CaptainSpiritEditor({ opponentName, existing, saving, on
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(scores);
+        onSave(scores, mvps);
       }}
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -95,11 +111,26 @@ export default function CaptainSpiritEditor({ opponentName, existing, saving, on
         />
       </Field>
 
+      {mvpCategories.length ? (
+        mvpError ? (
+          <p className="text-xs text-ink-muted">{mvpError}</p>
+        ) : (
+          <MvpAwards
+            teamName={opponentName}
+            categories={mvpCategories}
+            candidates={mvpCandidates}
+            value={mvps}
+            onChange={setMvps}
+            disabled={saving}
+          />
+        )
+      ) : null}
+
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onCancel} disabled={saving} className="sc-button is-ghost text-xs">
           Cancel
         </button>
-        <button type="submit" disabled={saving} className="sc-button text-xs disabled:cursor-not-allowed">
+        <button type="submit" disabled={saving || mvpLoading} className="sc-button text-xs disabled:cursor-not-allowed">
           {saving ? "Saving..." : existing ? "Save changes" : "Submit spirit score"}
         </button>
       </div>
