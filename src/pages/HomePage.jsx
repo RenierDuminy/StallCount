@@ -11,6 +11,7 @@ import {
   HOME_BELOW_FOLD_SUMMARY_CACHE_TTL_MS,
   HOME_FINALS_SUMMARY_CACHE_TTL_MS,
   HOME_HERO_SUMMARY_CACHE_TTL_MS,
+  HOME_RECAP_CACHE_TTL_MS,
   HOME_STREAMING_SUMMARY_CACHE_TTL_MS,
   getHomeBelowFoldSummary,
   getHomeBelowFoldSummaryKey,
@@ -18,6 +19,8 @@ import {
   getHomeFinalsSummaryKey,
   getHomeHeroSummary,
   getHomeHeroSummaryKey,
+  getHomeRecap,
+  getHomeRecapKey,
   getHomeStreamingSummary,
   getHomeStreamingSummaryKey,
 } from "../services/homeSummaryService";
@@ -41,6 +44,7 @@ import { HomeLiveMiniCard } from "./home/HomeLiveMiniCard";
 import { buildSimulatedLiveMatches, readSimulateLiveSlug, useSimulationCycle } from "./home/homeLiveSimulation";
 import { HomeAgendaList, HomeResultList, HomeWatchList } from "./home/HomeMatchLists";
 import { HomeQuickLinks } from "./home/HomeQuickLinks";
+import { HomeRecap } from "./home/HomeRecap";
 import { HomeNotice, HomeSectionHeader, HomeSkeleton } from "./home/HomeSectionHeader";
 import { HomeWelcome } from "./home/HomeWelcome";
 import { HomeYourTeams } from "./home/HomeYourTeams";
@@ -715,6 +719,17 @@ export default function HomePage() {
       .map(({ match }) => match);
   }, [homeLimits.results, recentFinalMatches]);
 
+  // Off-season: the hero has loaded and nothing is live or still to come.
+  // The home page then recaps the most recent event instead of leaving the
+  // top of the page empty; the first scheduled match turns this off again.
+  const isOffSeason =
+    !loading && !error && heroFeaturedMatches.length === 0 && comingUpMatches.length === 0;
+  const recapQuery = useCachedQuery(getHomeRecapKey(), ({ forceRefresh }) => getHomeRecap({ forceRefresh }), {
+    ttlMs: HOME_RECAP_CACHE_TTL_MS,
+    enabled: isOffSeason,
+  });
+  const showRecap = isOffSeason && Boolean(recapQuery.data?.event) && (recapQuery.data?.divisions?.length ?? 0) > 0;
+
   async function handleShareMatch(match) {
     if (!match) return;
     const link = buildMatchLink(match.id, { absolute: true });
@@ -789,7 +804,11 @@ export default function HomePage() {
         </div>
       ) : (
         <div className="home-card home-card--cta">
-          <p className="home-card__cta-text">Nothing scheduled right now.</p>
+          <p className="home-card__cta-text">
+            {isOffSeason
+              ? "Nothing is scheduled yet. The leagues are still in preparation."
+              : "Nothing scheduled right now."}
+          </p>
           <Link to="/events" className="sc-button is-ghost home-action">
             Browse events
           </Link>
@@ -901,6 +920,8 @@ export default function HomePage() {
     </LazyHomeSection>
   );
 
+  const recapSection = showRecap ? <HomeRecap recap={recapQuery.data} /> : null;
+
   // Often empty, so it shows nothing until there is something to watch rather
   // than flashing a skeleton that then disappears.
   const watchSection = (
@@ -935,8 +956,10 @@ export default function HomePage() {
           <div className="home-columns">
             <div className="home-column">
               {liveSection}
+              {recapSection}
               {comingUpSection}
-              {resultsSection}
+              {/* The recap's key matches replace the latest results. */}
+              {showRecap ? null : resultsSection}
             </div>
             <aside className="home-column" aria-label="Events and your teams">
               {yourTeamsSection}
@@ -948,11 +971,12 @@ export default function HomePage() {
         ) : (
           <div className="home-column">
             {liveSection}
+            {recapSection}
             {yourTeamsSection}
             {comingUpSection}
             {eventsSection}
             {notificationsPromoSection}
-            {resultsSection}
+            {showRecap ? null : resultsSection}
             {watchSection}
           </div>
         )}

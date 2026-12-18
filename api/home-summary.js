@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { HOME_SUMMARY_SECTIONS, buildHomeSummary, readLimits } from "./_lib/homeSummary.js";
 
-// GET /api/home-summary?section=hero|below-fold|streaming|finals[&limit params]
+// GET /api/home-summary?section=hero|below-fold|streaming|finals|recap[&limit params]
 //
 // The home page's public summaries, cached at Vercel's edge for 15-60 s so
 // that every visitor shares one database read per section instead of each

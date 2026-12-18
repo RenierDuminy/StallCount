@@ -13,6 +13,11 @@
 //   * the summary shapes and default limits: src/services/homeSummaryService.js
 // The client falls back to its own reads when this endpoint fails, so a
 // mismatch shows up as the two paths disagreeing, not as a broken page.
+//
+// The off-season recap (section "recap") is the exception: homeRecap.js is one
+// module that both this endpoint and the client fallback run, so it has no copy.
+
+import { buildHomeRecap } from "./homeRecap.js";
 
 const IN_PROGRESS_STATUSES = ["live", "halftime"];
 const PENDING_STATUSES = ["scheduled", "initialized", "postponed"];
@@ -60,6 +65,8 @@ export const HOME_SUMMARY_SECTIONS = {
   "below-fold": { maxAgeSeconds: 60, limits: { events: 16 } },
   streaming: { maxAgeSeconds: 30, limits: { recentMatches: 12, broadcastMatches: 5 } },
   finals: { maxAgeSeconds: 60, limits: { finalMatches: 16 } },
+  // Changes only when an event is corrected or a new one finishes.
+  recap: { maxAgeSeconds: 600, limits: {} },
 };
 
 // Limits come from the query string. They are clamped so nobody can ask for a
@@ -120,6 +127,8 @@ async function countRows(supabase, table) {
 
 export async function buildHomeSummary(supabase, section, limits) {
   const loadedAt = new Date().toISOString();
+
+  if (section === "recap") return buildHomeRecap(supabase);
 
   if (section === "hero") {
     const results = await Promise.all([

@@ -13,6 +13,7 @@ export const HOME_HERO_SUMMARY_CACHE_TTL_MS = 15 * 1000;
 export const HOME_BELOW_FOLD_SUMMARY_CACHE_TTL_MS = 60 * 1000;
 export const HOME_STREAMING_SUMMARY_CACHE_TTL_MS = 30 * 1000;
 export const HOME_FINALS_SUMMARY_CACHE_TTL_MS = 60 * 1000;
+export const HOME_RECAP_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const DEFAULT_HOME_HERO_LIMITS = {
   openMatches: 12,
@@ -127,6 +128,7 @@ const EDGE_SUMMARY_REQUIRED_FIELD = {
   "below-fold": "events",
   streaming: "latestMatches",
   finals: "recentFinalMatches",
+  recap: "divisions",
 };
 
 async function readEdgeSummary(section, limits) {
@@ -348,6 +350,38 @@ export async function getHomeFinalsSummary(options = {}) {
     },
     {
       ttlMs: HOME_FINALS_SUMMARY_CACHE_TTL_MS,
+      refreshOnPageReload: false,
+      forceRefresh: Boolean(options.forceRefresh),
+    },
+  );
+}
+
+const HOME_RECAP_CACHE_KEY = "home-summary:recap";
+
+export function getHomeRecapKey() {
+  return HOME_RECAP_CACHE_KEY;
+}
+
+/**
+ * The off-season recap of the most recent event (api/_lib/homeRecap.js), read
+ * only while nothing is live or scheduled. The edge copy first; otherwise the
+ * same builder runs here against Supabase, loaded on demand so it adds nothing
+ * to the home page's first download.
+ */
+export async function getHomeRecap(options = {}) {
+  return getCachedQuery(
+    HOME_RECAP_CACHE_KEY,
+    async () => {
+      const shared = await readEdgeSummary("recap", {});
+      if (shared) return shared;
+      const [{ buildHomeRecap }, { supabase }] = await Promise.all([
+        import("../../api/_lib/homeRecap.js"),
+        import("./supabaseClient"),
+      ]);
+      return buildHomeRecap(supabase);
+    },
+    {
+      ttlMs: HOME_RECAP_CACHE_TTL_MS,
       refreshOnPageReload: false,
       forceRefresh: Boolean(options.forceRefresh),
     },
