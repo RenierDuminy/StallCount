@@ -29,6 +29,15 @@
       ]
     },
     {
+      "source": "/llms.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        }
+      ]
+    },
+    {
       "source": "/robots.txt",
       "headers": [
         {
@@ -49,23 +58,23 @@
     },
     {
       "source": "/matches/:id([0-9a-fA-F-]{36})",
-      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview).*" }],
-      "destination": "/api/og?type=match&id=:id"
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|redditbot|Pinterestbot|Embedly|Iframely|vkShare|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-User|Claude-SearchBot|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|CCBot|Amazonbot|Bytespider|meta-externalagent|meta-externalfetcher|cohere-ai|DuckAssistBot|MistralAI-User|YouBot).*" }],
+      "destination": "/api/readable-page?type=match&id=:id"
     },
     {
       "source": "/teams/:id([0-9a-fA-F-]{36})",
-      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview).*" }],
-      "destination": "/api/og?type=team&id=:id"
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|redditbot|Pinterestbot|Embedly|Iframely|vkShare|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-User|Claude-SearchBot|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|CCBot|Amazonbot|Bytespider|meta-externalagent|meta-externalfetcher|cohere-ai|DuckAssistBot|MistralAI-User|YouBot).*" }],
+      "destination": "/api/readable-page?type=team&id=:id"
     },
     {
       "source": "/events/:slug([a-z0-9-]+)",
-      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview).*" }],
-      "destination": "/api/og?type=event&slug=:slug"
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|redditbot|Pinterestbot|Embedly|Iframely|vkShare|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-User|Claude-SearchBot|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|CCBot|Amazonbot|Bytespider|meta-externalagent|meta-externalfetcher|cohere-ai|DuckAssistBot|MistralAI-User|YouBot).*" }],
+      "destination": "/api/readable-page?type=event&slug=:slug"
     },
     {
       "source": "/events/:slug([a-z0-9-]+)/:section(spirit|rules|rosters|players)",
-      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview).*" }],
-      "destination": "/api/og?type=event&slug=:slug&section=:section"
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|redditbot|Pinterestbot|Embedly|Iframely|vkShare|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-User|Claude-SearchBot|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|CCBot|Amazonbot|Bytespider|meta-externalagent|meta-externalfetcher|cohere-ai|DuckAssistBot|MistralAI-User|YouBot).*" }],
+      "destination": "/api/readable-page?type=event&slug=:slug&section=:section"
     },
     {
       "source": "/((?!.*\\.).*)",

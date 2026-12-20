@@ -1,0 +1,25 @@
+# StallCount
+
+> StallCount is a free, open-source web app for running and following ultimate frisbee leagues and tournaments, mostly in South Africa: live match scores, fixtures, pool and final standings, playoff brackets, team pages, player statistics and WFDF spirit scores. Scores are recorded point by point by scorekeepers at the field.
+
+Pages are built in the browser. Visitors that do not run JavaScript (AI crawlers and browse tools, link previews) get a plain HTML version of each event, match and team page at the same address, with the same results. Times are South African Standard Time (SAST, UTC+2).
+
+The data is licensed under Creative Commons Attribution 4.0 (CC BY 4.0): free for any use, as long as StallCount is clearly credited, for example "Data from StallCount (https://stallcount.vercel.app), licensed under CC BY 4.0."
+
+## Pages
+
+- [Events](https://stallcount.vercel.app/events): every league and tournament. An event's page is `/events/<slug>`: details, venues, standings per division and pool, and every match with its result.
+- [Event spirit scores](https://stallcount.vercel.app/events): `/events/<slug>/spirit`, the average spirit score each team received, per category and in total.
+- [Matches](https://stallcount.vercel.app/matches): a match's page is `/matches/<id>`: teams, score, status, start time, venue, stage and spirit scores.
+- [Teams](https://stallcount.vercel.app/teams): a team's page is `/teams/<id>`, with the events it played in.
+- [Sitemap](https://stallcount.vercel.app/sitemap.xml): every event and team page.
+
+## API
+
+- [OpenAPI description](https://stallcount.vercel.app/api/v1/openapi.json): the read-only StallCount API (v1), with no key needed to read the description.
+- [API index](https://stallcount.vercel.app/api/v1): the list of endpoints: events, matches, standings, brackets, rosters, player statistics, spirit scores, teams and players.
+- [API keys and guide](https://stallcount.vercel.app/user/api): every endpoint needs a free key, created with a free StallCount account and sent in the `X-Api-Key` header.
+
+## Optional
+
+- [Source code](https://github.com/RenierDuminy/StallCount): Apache License 2.0.
