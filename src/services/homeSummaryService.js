@@ -6,7 +6,13 @@ import {
   getRecentMatchesWithMedia,
 } from "./matchService";
 import { getRecentLiveEvents } from "./liveEventService";
-import { getTableCount } from "./statsService";
+import {
+  getFinalSpiritScoreCount,
+  getFirstEventYear,
+  getMatchesPlayedCount,
+  getPointsLoggedCount,
+  getTableCount,
+} from "./statsService";
 import { getCachedQuery } from "../utils/queryCache";
 
 export const HOME_HERO_SUMMARY_CACHE_TTL_MS = 15 * 1000;
@@ -254,6 +260,10 @@ export async function getHomeBelowFoldSummary(options = {}) {
         toSettled(getTableCount("player", readOptions)),
         toSettled(getTableCount("teams", readOptions)),
         toSettled(getTableCount("events", readOptions)),
+        toSettled(getMatchesPlayedCount(readOptions)),
+        toSettled(getPointsLoggedCount(readOptions)),
+        toSettled(getFinalSpiritScoreCount(readOptions)),
+        toSettled(getFirstEventYear(readOptions)),
       ]);
 
       const [
@@ -261,6 +271,10 @@ export async function getHomeBelowFoldSummary(options = {}) {
         playersCountResult,
         teamsCountResult,
         eventsCountResult,
+        matchesPlayedResult,
+        pointsResult,
+        spiritScoresResult,
+        firstYearResult,
       ] = results;
       throwIfRejected(eventsResult);
 
@@ -270,12 +284,20 @@ export async function getHomeBelowFoldSummary(options = {}) {
           players: getFulfilledValue(playersCountResult, 0),
           teams: getFulfilledValue(teamsCountResult, 0),
           events: getFulfilledValue(eventsCountResult, 0),
+          matchesPlayed: getFulfilledValue(matchesPlayedResult, 0),
+          points: getFulfilledValue(pointsResult, 0),
+          spiritScores: getFulfilledValue(spiritScoresResult, 0),
+          firstYear: getFulfilledValue(firstYearResult, null),
         },
         failures: collectHomeSummaryFailures(results, [
           "events",
           "players count",
           "teams count",
           "events count",
+          "matches played count",
+          "points count",
+          "spirit scores count",
+          "first event year",
         ]),
         loadedAt: new Date().toISOString(),
       };

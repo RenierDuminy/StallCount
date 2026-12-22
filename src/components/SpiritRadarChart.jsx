@@ -7,8 +7,8 @@ const TONE_STYLES = {
 
 /**
  * Spirit radar: one polygon for `values` ({ [dimensionKey]: 0-4 }). `large`
- * switches to the roomier layout (short axis labels, bigger plot, no per-axis
- * numbers); otherwise per-axis values are rounded to `valueDigits`.
+ * switches to the roomier layout (short axis labels with the value under each,
+ * bigger plot); otherwise per-axis values are rounded to `valueDigits`.
  */
 export default function SpiritRadarChart({
   values,
@@ -20,12 +20,12 @@ export default function SpiritRadarChart({
   large = false,
 }) {
   const width = large ? 360 : 330;
-  const height = large ? 315 : 235;
+  const height = large ? 338 : 235;
   const centerX = width / 2;
   const centerY = large ? height / 2 + 2 : height / 2 + 12;
   const radius = large ? 112 : 86;
   const labelFont = large ? 13 : 10;
-  const centerR = large ? 21 : 16;
+  const centerR = large ? 24 : 16;
   const levels = 4;
   const count = SPIRIT_DIMENSIONS.length;
   const { stroke: toneColor, fill: fillColor } = TONE_STYLES[tone] || TONE_STYLES.teamA;
@@ -165,7 +165,7 @@ export default function SpiritRadarChart({
         } else if (labelY > height - margin) {
           labelY = height - margin;
         }
-        const lines = large ? [dim.short] : wrapLabel(dim.label);
+        const lines = large ? [dim.short, formatValue(values?.[dim.key])] : wrapLabel(dim.label);
         return (
           <g key={dim.key}>
             <line
@@ -188,6 +188,7 @@ export default function SpiritRadarChart({
                   key={`${dim.key}-line-${lineIndex}`}
                   x={labelX}
                   dy={lineIndex === 0 ? "0" : labelFont + 1}
+                  {...(large && lineIndex === 1 ? { fontWeight: 700, fill: valueLabelColor } : {})}
                 >
                   {line}
                 </tspan>
@@ -207,7 +208,7 @@ export default function SpiritRadarChart({
         <text
           x={centerX}
           y={centerY}
-          fontSize={large ? 14 : 11}
+          fontSize={large ? 13 : 11}
           fontWeight="600"
           fill={toneColor}
           textAnchor="middle"

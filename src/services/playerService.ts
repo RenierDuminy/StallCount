@@ -12,7 +12,7 @@ type TeamRosterRow = {
   players: {
     id: string;
     name: string;
-    gender_code: "M" | "W" | null;
+    gender_code: "M" | "F" | null;
     jersey_number: number | null;
   } | null;
   teams: {
@@ -25,7 +25,7 @@ type TeamRosterRow = {
 export type PlayerDirectoryRow = {
   id: string;
   name: string;
-  gender_code: "M" | "W" | null;
+  gender_code: "M" | "F" | null;
   jersey_number: number | null;
   // Whether a date of birth is on file. The date itself is never readable
   // through the API (POPIA); check one with getPlayerIdsWithBirthday().
@@ -62,7 +62,7 @@ export type EventRosterEntry = {
     id: string;
     name: string;
     jersey_number: number | null;
-    gender_code: "M" | "W" | null;
+    gender_code: "M" | "F" | null;
     has_birthday: boolean | null;
   } | null;
   team: {
@@ -185,7 +185,7 @@ export async function getPlayersByTeam(teamId: string, eventId?: string | null) 
     players: {
       id: string;
       name: string;
-      gender_code: "M" | "W" | null;
+      gender_code: "M" | "F" | null;
       jersey_number: number | null;
     } | null;
   }>;
@@ -249,7 +249,7 @@ export async function getPlayersByIds(ids: string[]): Promise<PlayerDirectoryRow
 type UpsertPlayerPayload = {
   id?: string | null;
   name: string;
-  gender_code?: "M" | "W" | null;
+  gender_code?: "M" | "F" | null;
   jersey_number?: number | null;
   birthday?: string | null;
   description?: string | null;
@@ -345,6 +345,26 @@ export async function getPlayerBirthdayGroups(ids: string[]): Promise<Map<string
     ((data ?? []) as Array<{ player_id: string; birthday_group: number | null }>).map((row) => [
       row.player_id,
       row.birthday_group,
+    ]),
+  );
+}
+
+/**
+ * Full dates of birth, admin only (admin_player_birthdays refuses anyone
+ * else). Used solely by System admin's Player de-duplication comparison;
+ * never cache or store the result (POPIA).
+ */
+export async function getAdminPlayerBirthdays(ids: string[]): Promise<Map<string, string | null>> {
+  const uniqueIds = Array.from(new Set((ids || []).filter(Boolean)));
+  if (!uniqueIds.length) return new Map();
+  const { data, error } = await supabase.rpc("admin_player_birthdays", { p_player_ids: uniqueIds });
+  if (error) {
+    throw new Error(error.message || "Unable to read dates of birth.");
+  }
+  return new Map(
+    ((data ?? []) as Array<{ player_id: string; birthday: string | null }>).map((row) => [
+      row.player_id,
+      row.birthday,
     ]),
   );
 }

@@ -508,7 +508,7 @@ function matchDescription(match, eventName) {
     const start = formatStart(match.start_time);
     lead = `${describeResult(match)}. ${start ? `Start ${start}.` : "Start time to be confirmed."}`;
   }
-  return `${lead}${eventName ? ` ${eventName}.` : ""} Live score, point-by-point log, stats and spirit scores on ${SITE_NAME}.`;
+  return `${lead}${eventName ? ` ${eventName}.` : ""} Live score, match log, stats and spirit scores on ${SITE_NAME}.`;
 }
 
 function matchStructuredData(match, event) {

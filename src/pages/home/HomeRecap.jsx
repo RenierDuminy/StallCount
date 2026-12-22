@@ -6,30 +6,77 @@ import { getEventPagePath } from "../eventWorkspaces";
 import { HomeSectionHeader } from "./HomeSectionHeader";
 import { formatDateRange, teamName } from "./homeFormat";
 
+/** The event's name, centred, with its location then dates small beneath. */
+function RecapEventName({ event }) {
+  const place = [event.location, formatDateRange(event.start_date, event.end_date)].filter(Boolean).join(" · ");
+  return (
+    <div className="home-recap-event">
+      <p className="home-recap-event__name">{event.name || "Latest event"}</p>
+      {place ? <p className="home-recap-event__place">{place}</p> : null}
+    </div>
+  );
+}
+
+// Teams listed per division in the phone recap.
+const COMPACT_TEAMS = 5;
+
 /**
  * The off-season recap of the most recent event (api/_lib/homeRecap.js):
  * a champion card per division, the event's highlights (spirit award, top
  * scorer, most assists), then every division's key matches beside its final
  * standings, divisions one under the other.
  */
-export function HomeRecap({ recap }) {
+export function HomeRecap({ recap, compact = false }) {
   const event = recap?.event;
   const divisions = recap?.divisions ?? [];
   if (!event || divisions.length === 0) return null;
 
   const eventId = event.id;
   const several = divisions.length > 1;
-  const place = [formatDateRange(event.start_date, event.end_date), event.location].filter(Boolean).join(" · ");
   const champions = divisions.filter((division) => division.champion);
 
+  // A smaller recap on a phone: the top five of each division with the
+  // champion standing out, then the highlights. No champion cards or key matches.
+  if (compact) {
+    return (
+      <section className="home-section" aria-labelledby="home-recap-title">
+        <HomeSectionHeader
+          id="home-recap-title"
+          title="Latest event"
+          action={{ to: getEventPagePath(event), label: "Event page" }}
+        />
+        <RecapEventName event={event} />
+        <h3 className="home-card-list__heading">Final standings</h3>
+        <div className="home-recap-stack">
+          {divisions.map((division) => {
+            // Said per division: only one that is cut says so.
+            const cut = division.standings.length > COMPACT_TEAMS;
+            const heading = several
+              ? `${division.name}${cut ? ` (top ${COMPACT_TEAMS})` : ""}`
+              : cut
+                ? `Top ${COMPACT_TEAMS}`
+                : null;
+            return (
+            <div key={division.id}>
+              {heading ? <h4 className="home-recap-division">{heading}</h4> : null}
+              <Standings rows={division.standings.slice(0, COMPACT_TEAMS)} eventId={eventId} champion />
+            </div>
+            );
+          })}
+        </div>
+        <Highlights divisions={divisions} leaders={recap.leaders} several={several} eventId={eventId} compact />
+      </section>
+    );
+  }
+
   return (
-    <section className="home-section" aria-labelledby="home-recap-title">
+    <section className="home-section is-long" aria-labelledby="home-recap-title">
       <HomeSectionHeader
         id="home-recap-title"
-        title={`Recap: ${event.name || "Latest event"}`}
-        description={`Final results · ${place}`}
+        title="Latest event"
         action={{ to: getEventPagePath(event), label: "Event page" }}
       />
+      <RecapEventName event={event} />
 
       {champions.length > 0 ? (
         <div className={`home-recap-champions${champions.length > 1 ? " is-multi" : ""}`}>
@@ -163,13 +210,13 @@ function joinNodes(nodes) {
 }
 
 /** Spirit award, top scorer and most assists, as three blocks side by side. */
-function Highlights({ divisions, leaders, several, eventId }) {
+function Highlights({ divisions, leaders, several, eventId, compact = false }) {
   const spirit = divisions.filter((division) => division.spirit);
   const blocks = [];
 
   if (spirit.length) {
     blocks.push(
-      <div key="spirit" className="home-recap-highlight">
+      <div key="spirit" className={`home-recap-highlight${compact ? " is-player is-spirit" : ""}`}>
         <p className="home-recap-highlight__label">Spirit award</p>
         {spirit.map((division) => (
           <p key={division.id} className="home-recap-highlight__value home-recap-highlight__spirit">
@@ -187,32 +234,52 @@ function Highlights({ divisions, leaders, several, eventId }) {
   [
     ["goals", "Top scorer", "goal"],
     ["assists", "Most assists", "assist"],
+    // Goals + assists: the phone recap only (the recap data may predate it).
+    ...(compact ? [["points", "Goals + assists", "combined"]] : []),
   ].forEach(([key, label, unit]) => {
     const leader = leaders?.[key];
     if (!leader) return;
+    const names = joinNodes(
+      leader.players.map(({ player }) => (
+        <Link key={player.id} to={playerPath(player.id, { eventId })} className="home-recap-link">
+          {formatPlayerLabel(player)}
+        </Link>
+      )),
+    );
+    const unitLabel = `${unit === "combined" || leader.value === 1 ? unit : `${unit}s`}${leader.players.length > 1 ? " each" : ""}`;
+    const team = leader.players.length === 1 ? leader.players[0].team?.name : null;
+
+    // Phone: centred, as metric / name / figure / "for team".
+    if (compact) {
+      blocks.push(
+        <div key={key} className="home-recap-highlight is-player">
+          <p className="home-recap-highlight__label">{label}</p>
+          <p className="home-recap-highlight__value">{names}</p>
+          <p className="home-recap-highlight__figure">
+            <span className="home-recap-highlight__stat">{leader.value}</span>
+            {` ${unitLabel}`}
+          </p>
+          {team ? <p className="home-recap-highlight__team">{`for ${team}`}</p> : null}
+        </div>,
+      );
+      return;
+    }
+
     blocks.push(
       <div key={key} className="home-recap-highlight">
         <p className="home-recap-highlight__label">{label}</p>
-        <p className="home-recap-highlight__value">
-          {joinNodes(
-            leader.players.map(({ player }) => (
-              <Link key={player.id} to={playerPath(player.id, { eventId })} className="home-recap-link">
-                {formatPlayerLabel(player)}
-              </Link>
-            )),
-          )}
-        </p>
+        <p className="home-recap-highlight__value">{names}</p>
         <p className="home-recap-highlight__sub">
           <span className="home-recap-highlight__stat">{leader.value}</span>
-          {` ${leader.value === 1 ? unit : `${unit}s`}${leader.players.length > 1 ? " each" : ""}`}
-          {leader.players.length === 1 && leader.players[0].team?.name ? ` · ${leader.players[0].team.name}` : ""}
+          {` ${unitLabel}`}
+          {team ? ` · ${team}` : ""}
         </p>
       </div>,
     );
   });
 
   if (!blocks.length) return null;
-  return <div className="home-recap-highlights">{blocks}</div>;
+  return <div className={`home-recap-highlights${compact ? " is-compact" : ""}`}>{blocks}</div>;
 }
 
 /** One game: its stage, then both teams with the winner in bold. */
@@ -241,14 +308,15 @@ function KeyMatchRow({ match }) {
 }
 
 /** A ranked list: the top three stand out, the champion most. */
-function Standings({ rows, eventId }) {
+function Standings({ rows, eventId, champion = false }) {
   return (
     <ol className="home-recap-standings">
       {rows.map((row) => {
         const place = Number.parseInt(row.rank, 10);
         const podium = place >= 1 && place <= 3 ? ` is-podium is-place-${place}` : "";
+        const winner = champion && place === 1 ? " is-champion" : "";
         return (
-          <li key={row.team.id} className={`home-recap-standing${podium}`}>
+          <li key={row.team.id} className={`home-recap-standing${podium}${winner}`}>
             <span className="home-recap-standing__rank">{row.rank}</span>
             <TeamLink team={row.team} eventId={eventId} />
             <span className="home-recap-standing__record">{`${row.wins}–${row.losses}`}</span>

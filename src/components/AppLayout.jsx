@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { Outlet, Link } from "react-router-dom";
 import SiteHeader from "./SiteHeader";
+import BackToTop from "./BackToTop";
 import AdminErrorBanner from "./AdminErrorBanner";
 import { SilentErrorBoundary } from "./ErrorBoundary";
 
@@ -27,6 +28,7 @@ export default function AppLayout() {
         StallCount is a product of RCFD (Pty) Ltd. For more information contact{" "}
         <a href="mailto:rcfdltd@gmail.com" className="underline underline-offset-2 hover:text-accent">rcfdltd@gmail.com</a>
       </footer>
+      <BackToTop />
     </div>
   );
 }

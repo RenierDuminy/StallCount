@@ -58,23 +58,23 @@ export function getTestEventTypeId(code) {
 // ─── Default state ────────────────────────────────────────────────────────────
 
 const DEFAULT_ROSTER_A = [
-  "7 Alex Moreno (C)",
-  "11 Jamie Chen (SC)",
-  "3 Sam Okafor",
-  "14 Riley Brandt",
-  "21 Morgan Patel",
-  "8 Taylor Nkosi",
-  "5 Casey Lindqvist",
+  "7 John Doe (C)",
+  "11 Jane Doe (SC)",
+  "3 Joe Bloggs",
+  "14 John Smith",
+  "21 Jane Smith",
+  "8 Richard Roe",
+  "5 Mary Major",
 ].join("\n");
 
 const DEFAULT_ROSTER_B = [
-  "10 Jordan Reyes (C)",
-  "4 Avery Mokoena (SC)",
-  "22 Quinn Barker",
-  "9 Drew Hoffman",
-  "17 Skyler Adeyemi",
-  "2 Rowan Fischer",
-  "13 Parker Ngubane",
+  "10 John Q Public (C)",
+  "4 Jane Roe (SC)",
+  "22 Fred Bloggs",
+  "9 Joe Schmoe",
+  "17 Jane Bloggs",
+  "2 John Roe",
+  "13 Mary Doe",
 ].join("\n");
 
 export function createDefaultTestMatch(id = createTestMatchId()) {
@@ -299,7 +299,7 @@ export function writeStoredTestMatch(state) {
 
 // ─── Rosters ──────────────────────────────────────────────────────────────────
 //
-// One player per line: "7 Alex Moreno", with "(C)" or "(SC)" for captains. Player
+// One player per line: "7 John Doe", with "(C)" or "(SC)" for captains. Player
 // ids follow the line position, so editing a name keeps that player's log rows.
 
 export function parseTestRoster(text, slot) {

@@ -23,6 +23,7 @@
 // reports complete success. Counts are verified against what the preview found.
 
 import { supabase } from "./supabaseClient";
+import { selectAllRows } from "./fetchAllRows";
 import { invalidateCachedQueries, invalidateCachedQuery } from "../utils/queryCache";
 
 // `player_match_stats` and `player_statistics` are NOT merged by this module.
@@ -158,6 +159,84 @@ export async function searchPlayersByName(term, limit = 50) {
   return data ?? [];
 }
 
+function normaliseDuplicateKey(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .sort()
+    .join(" ");
+}
+
+function editDistance(left, right) {
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + cost);
+    }
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+const POSSIBLE_DUPLICATE_SIMILARITY = 0.85;
+
+// exact: groups sharing a normalised name. possible: pairs of different
+// normalised names that are nearly the same ("Olivia Bamford" / "Olivia Bamfrod").
+function findNameConflicts(rows) {
+  const groups = new Map();
+  rows.forEach((row) => {
+    const key = normaliseDuplicateKey(row.name);
+    if (!key) return;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  });
+  const byName = (a, b) => String(a[0].name).localeCompare(String(b[0].name));
+  const exact = [...groups.values()].filter((group) => group.length > 1).sort(byName);
+
+  const keys = [...groups.keys()];
+  const possible = [];
+  for (let i = 0; i < keys.length; i += 1) {
+    for (let j = i + 1; j < keys.length; j += 1) {
+      const a = keys[i];
+      const b = keys[j];
+      const longest = Math.max(a.length, b.length);
+      // Names that differ only in a number are numbered sides ("Dagbreek 1" /
+      // "Dagbreek 2", "TESTING_2-2" / "TESTING_4-2"), never typos.
+      if (a.replace(/[0-9]/g, "") === b.replace(/[0-9]/g, "")) continue;
+      // Cheap reject before the full distance.
+      if (Math.abs(a.length - b.length) > longest * (1 - POSSIBLE_DUPLICATE_SIMILARITY)) continue;
+      if (1 - editDistance(a, b) / longest >= POSSIBLE_DUPLICATE_SIMILARITY) {
+        possible.push([...groups.get(a), ...groups.get(b)]);
+      }
+    }
+  }
+  possible.sort(byName);
+  return { exact, possible };
+}
+
+/**
+ * Players and teams that share a name once accents, case, punctuation and word
+ * order are ignored ("Shanté Bekker" / "shante bekker", "Bekker Shante"):
+ * exact; and names one or two letters apart: possible.
+ * Only candidates: two real people can share a name, so each group is checked
+ * by hand before merging.
+ */
+export async function findDuplicateNames() {
+  const [players, teams] = await Promise.all([
+    selectAllRows(() => supabase.from("player").select("id, name, has_birthday").order("id")),
+    selectAllRows(() => supabase.from("teams").select("id, name, short_name").order("id")),
+  ]);
+  if (players.error) throw new Error(errorMessage(players.error, "Failed to read players."));
+  if (teams.error) throw new Error(errorMessage(teams.error, "Failed to read teams."));
+  return { players: findNameConflicts(players.data ?? []), teams: findNameConflicts(teams.data ?? []) };
+}
+
 /**
  * Build the comparison profile for one player: identity fields plus the
  * reference counts and stat totals the operator needs to decide which row is
@@ -177,7 +256,7 @@ export async function getPlayerComparisonProfile(playerId) {
         .maybeSingle(),
       supabase
         .from("team_roster")
-        .select("event_id, team_id", { count: "exact" })
+        .select("event_id, team_id, event:events(name, start_date), team:teams(name)", { count: "exact" })
         .eq("player_id", playerId),
       supabase
         .from("match_logs")
@@ -226,6 +305,10 @@ export async function getPlayerComparisonProfile(playerId) {
     player: playerResult.data,
     rosterCount: rosterResult.count ?? rosterRows.length,
     eventCount: eventIds.size,
+    // "Event – Team" per roster row, newest event first, for the comparison.
+    rosterHistory: [...rosterRows]
+      .sort((a, b) => String(b.event?.start_date || "").localeCompare(String(a.event?.start_date || "")))
+      .map((row) => `${row.event?.name || "Unknown event"} – ${row.team?.name || "Unknown team"}`),
     matchLogActorCount: logsActorResult.count ?? 0,
     matchLogAssistCount: logsAssistResult.count ?? 0,
     matchesWithStats: statRows.length,
@@ -242,7 +325,9 @@ export async function getPlayerComparisonProfile(playerId) {
 async function countReferences(table, column, playerIds) {
   const { count, error } = await supabase
     .from(table)
-    .select("*", { count: "exact", head: true })
+    // Select only the counted column: "*" is refused outright on a table with
+    // hidden columns (live_events' delivery state), which blocked every merge.
+    .select(column, { count: "exact", head: true })
     .in(column, playerIds);
 
   if (error) {

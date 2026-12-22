@@ -88,7 +88,7 @@ const FRILL_BOTTOM_LEFT_SRC = "/assets/user-access-frill-bottom-left.svg";
 
 function AdminFrill() {
   const common =
-    "pointer-events-none absolute h-[70%] w-[50%] select-none object-contain sm:h-[80%] sm:w-[50%]";
+    "pointer-events-none absolute h-32 w-[9.5rem] max-w-none select-none object-contain sm:h-44 sm:w-52";
   return (
     <>
       <img
@@ -637,13 +637,8 @@ export default function UserPage() {
 
   const profileEntries = useMemo(() => {
     if (!user) return [];
-    const metadata = user.user_metadata || {};
     const accessLabel = "Access levels";
     return [
-      {
-        label: "Full name",
-        value: profile?.full_name || metadata.full_name || metadata.name || "Unknown",
-      },
       { label: "Email", value: profile?.email || user.email || "Unknown" },
       {
         label: accessLabel,
@@ -656,45 +651,50 @@ export default function UserPage() {
   return (
     <div className="pb-16 text-ink">
       <SectionShell className="space-y-3 sm:space-y-6">
-        <Card className="space-y-3 p-4 sm:space-y-5 sm:p-7">
+        <div className="space-y-3">
           <SectionHeader
-
-            title={displayName}
-            action={
-              user ? (
-                <button className="sc-button is-ghost" type="button" onClick={handleLogout}>
-                  Sign out
-                </button>
-              ) : (
-                <Link to="/login" className="sc-button">
-                  Log in
-                </Link>
-              )
+            title={
+              <>
+                {displayName}
+                {profileLoading && (
+                  <span
+                    role="status"
+                    aria-label="Loading profile"
+                    className="ml-3 inline-block h-5 w-5 animate-spin rounded-full border-2 border-ink-muted border-t-transparent align-middle"
+                  />
+                )}
+              </>
             }
           />
-          {profileLoading && (
-            <Panel variant="muted" className="p-3 text-sm text-ink-muted sm:p-4">
-              Loading your dashboard profile...
-            </Panel>
-          )}
+          <div>
+            {user ? (
+              <button className="sc-button is-ghost" type="button" onClick={handleLogout}>
+                Sign out
+              </button>
+            ) : (
+              <Link to="/login" className="sc-button">
+                Log in
+              </Link>
+            )}
+          </div>
           {profileError && (
             <Panel variant="muted" className="p-3 text-sm text-ink sm:p-4">
               {profileError}
             </Panel>
           )}
-        </Card>
+        </div>
 
-        <section className="space-y-3 border-t border-border pt-3 sm:space-y-4 sm:pt-5">
+        <section className="space-y-3 sm:space-y-4">
           {!user ? (
             <p className="text-sm text-ink-muted">You are not signed in. Log in to view your profile information.</p>
           ) : (
             <div className="space-y-2 sm:space-y-3">
               {/* Compact key-value rows for simple fields */}
-              <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
+              <div className="space-y-3">
                 {profileEntries.filter((e) => !e.isAccessGroupedList).map((entry) => (
-                  <div key={entry.label} className="flex items-baseline gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3">
-                    <span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-ink-muted">{entry.label}</span>
-                    <span className="min-w-0 truncate text-sm font-semibold text-ink">{entry.value}</span>
+                  <div key={entry.label} className="flex flex-wrap items-baseline gap-x-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{entry.label}</p>
+                    <p className="break-all text-sm font-semibold text-ink">{entry.value}</p>
                   </div>
                 ))}
               </div>
@@ -781,7 +781,7 @@ export default function UserPage() {
         </section>
 
         {quickAccessTools.length > 0 ? (
-          <section className="space-y-3 border-t border-border pt-3 sm:space-y-4 sm:pt-5">
+          <section className="space-y-3 sm:space-y-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Quick access</p>
             <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
               {quickAccessTools.map((tool) => (

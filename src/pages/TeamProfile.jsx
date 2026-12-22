@@ -407,7 +407,7 @@ export default function TeamProfilePage() {
   );
 
   return (
-    <div className="min-h-screen bg-light-page text-[var(--sc-surface-light-ink)]">
+    <div className="min-h-screen bg-light-page text-[var(--sc-surface-light-ink)] [--color-ink:var(--sc-surface-light-ink)] [--sc-ink:var(--sc-surface-light-ink)] [--color-ink-muted:color-mix(in_srgb,var(--sc-surface-light-ink)_70%,transparent)] [--sc-ink-muted:color-mix(in_srgb,var(--sc-surface-light-ink)_70%,transparent)]">
       <SectionShell className="space-y-3 py-3 sm:space-y-6 sm:py-8">
         <Card variant="light" className="space-y-3 p-4 shadow-xl shadow-[rgba(8,25,21,0.08)] sm:space-y-5 sm:p-8">
           <SectionHeader
@@ -434,7 +434,7 @@ export default function TeamProfilePage() {
           </Card>
         ) : (
           <>
-            <Card variant="light" className="space-y-3 p-4 shadow-md shadow-[rgba(8,25,21,0.06)] sm:space-y-6 sm:p-6">
+            <section className="space-y-3 sm:space-y-6">
               <SectionHeader
                 eyebrowVariant="tag"
                 title="Performance overview"
@@ -444,6 +444,7 @@ export default function TeamProfilePage() {
                     <Field className="w-full max-w-xs" label="Event" htmlFor="team-event-filter">
                       <Select
                         id="team-event-filter"
+                        className="[--sc-ink:var(--sc-ink-strong)]"
                         value={eventFilter || "all"}
                         onChange={(event) => setEventFilter(event.target.value)}
                       >
@@ -477,9 +478,9 @@ export default function TeamProfilePage() {
                 {hasSpiritScores && <SummaryStat label="Spirit average" value={spiritAverageLabel} />}
                 <SummaryStat label="Active players" value={metrics.activePlayers} />
               </div>
-            </Card>
+            </section>
 
-            <Card variant="light" className="space-y-3 p-4 shadow-md shadow-[rgba(8,25,21,0.06)] sm:space-y-6 sm:p-6">
+            <section className="space-y-3 border-t-2 border-[var(--sc-surface-light-border)] pt-3 sm:space-y-6">
               <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 {visibleTabs.map((tab) => (
                   <button
@@ -527,7 +528,7 @@ export default function TeamProfilePage() {
                   </>
                 )}
               </div>
-            </Card>
+            </section>
           </>
         )}
       </SectionShell>

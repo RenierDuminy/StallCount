@@ -31,7 +31,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 export type PlayerRow = {
   id: string;
   name: string;
-  gender_code: "M" | "W" | null;
+  gender_code: "M" | "F" | null;
   event_id: string | null;
   team_id: string | null;
   team_name: string | null;

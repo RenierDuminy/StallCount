@@ -12,6 +12,7 @@ import {
 import { SectionHeader, Field, Input, Select } from "../../components/ui/primitives";
 import usePersistentState from "../../hooks/usePersistentState";
 import { formatPlayerLabel } from "../../utils/playerList";
+import CaptainBulkRosterPaste from "./CaptainBulkRosterPaste";
 
 /**
  * Roster management for the captain portal. Moved out of CaptainPage when the
@@ -97,7 +98,7 @@ function nameSimilarity(left, right) {
 
 // How well a directory player matches the roster search, or 0 for no match.
 // Accents and case are ignored ("jose" finds "José"), every typed word must
-// match, and a word may be a near miss ("emmma" finds "Emma"), so a typo does
+// match, and a word may be a near miss ("jonh" finds "John"), so a typo does
 // not hide the player. 3 = every word found as typed, 1 = near misses.
 function rosterSearchScore(player, term) {
   const termTokens = tokenizeName(term);
@@ -633,6 +634,40 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
     setPlayerEditorOpen(true);
   }
 
+  // Opened from the bulk list's "Create player": a blank form with the name filled in.
+  function openPlayerEditorWithName(name) {
+    setPlayerForm({ ...EMPTY_PLAYER_FORM, name });
+    setPlayerAlert(null);
+    setPlayerEditorOpen(true);
+  }
+
+  // Adds players picked in the bulk list, one by one so a refusal names only itself.
+  async function handleBulkAdd(playerIds) {
+    if (!selectedTeamId || !selectedEventId || !playerIds.length) return;
+    if (!assertTeamAccess()) return;
+    setRosterAlert(null);
+    const results = await Promise.allSettled(
+      playerIds.map((playerId) =>
+        addPlayerToRoster({ playerId, teamId: selectedTeamId, eventId: selectedEventId, captainRole: null }),
+      ),
+    );
+    const added = results.filter((r) => r.status === "fulfilled").length;
+    const failed = results.filter((r) => r.status === "rejected");
+    if (!failed.length) {
+      setRosterAlert({
+        tone: "success",
+        message: added === 1 ? "Player added to roster." : `${added} players added to roster.`,
+      });
+    } else {
+      const reason = describeCaptainError(failed[0].reason, "Adding to the roster");
+      setRosterAlert({
+        tone: "error",
+        message: added ? `${added} added, ${failed.length} not added. ${reason}` : `No players were added. ${reason}`,
+      });
+    }
+    await loadRoster(selectedTeamId, selectedEventId);
+  }
+
   function closePlayerEditor() {
     setPlayerEditorOpen(false);
     resetPlayerForm();
@@ -900,6 +935,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
 
           <section className="space-y-3 border-t border-border-strong pt-4 sm:space-y-4 sm:pt-5">
             <div className="flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-ink">Add players</h3>
               <span className="text-xs text-ink-muted">{assignPlayerOptions.length} shown</span>
             </div>
 
@@ -925,8 +961,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
               </button>
             </div>
 
-            <div className="space-y-2 rounded-xl border border-border-strong bg-surface p-2.5 sm:p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Players to assign</p>
+            <div className="space-y-1">
               {!selectedEventId || !selectedTeamId ? (
                 <p className="text-xs text-ink-muted">Select an event and team first.</p>
               ) : rosterLoading ? (
@@ -940,7 +975,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                   No players match your search.
                 </p>
               ) : (
-                <ul className="space-y-2">
+                <ul className="divide-y divide-border">
                   {assignPlayerOptions.map((player) => {
                     const isAssigned = rosterPlayerIds.has(player.id);
                     const isSelected = selectedAssignPlayerIds.includes(player.id);
@@ -948,7 +983,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                     return (
                       <li
                         key={`assign-${player.id}`}
-                        className={`flex items-center justify-between gap-2 rounded-lg border border-border/60 px-2 py-1.5 sm:px-2.5 ${
+                        className={`flex items-center justify-between gap-2 py-1.5 ${
                           isAssigned ? "bg-surface-muted/50 text-ink-muted" : ""
                         }`}
                       >
@@ -990,7 +1025,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
             </div>
 
             <form
-              className="space-y-2.5 rounded-xl border border-border-strong bg-surface px-3 py-2.5 text-sm sm:space-y-3 sm:py-3"
+              className="space-y-2.5 text-sm sm:space-y-3"
               onSubmit={handleAddToRoster}
             >
               <div className="space-y-1">
@@ -1040,6 +1075,14 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                 </button>
               </div>
             </form>
+
+            <CaptainBulkRosterPaste
+              playerDirectory={playerDirectory}
+              rosterPlayerIds={rosterPlayerIds}
+              disabled={!selectedEventId || !selectedTeamId || rosterLoading}
+              onAddPlayers={handleBulkAdd}
+              onCreatePlayer={openPlayerEditorWithName}
+            />
           </section>
 
           {rosterAlert && (
@@ -1048,15 +1091,18 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
             </div>
           )}
 
-          <section className="overflow-hidden rounded-xl border border-border-strong bg-surface-muted">
+          <section className="space-y-2 border-t border-border-strong pt-4 sm:pt-5">
+            <h3 className="text-base font-semibold text-ink">
+              Roster{sortedRosterEntries.length ? ` (${sortedRosterEntries.length})` : ""}
+            </h3>
             {rosterLoading ? (
-              <div className="p-4 text-center text-sm text-ink-muted sm:p-6">Loading roster...</div>
+              <p className="text-sm text-ink-muted">Loading roster...</p>
             ) : sortedRosterEntries.length === 0 ? (
-              <div className="p-4 text-center text-sm text-ink-muted sm:p-6">
+              <p className="text-sm text-ink-muted">
                 {selectedTeamId
                   ? "No roster entries for this filter yet."
                   : "Select an event and team to view its roster."}
-              </div>
+              </p>
             ) : (
               <ul className="divide-y divide-border">
                 {sortedRosterEntries.map((entry, index) => {
@@ -1064,7 +1110,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                   const playerName = entry.player?.name || "Unnamed player";
 
                   return (
-                    <li key={entry.id} className="px-3 py-1 text-sm sm:px-4">
+                    <li key={entry.id} className="py-1 text-sm">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="w-5 shrink-0 text-right text-xs font-semibold tabular-nums text-ink-muted">
@@ -1114,7 +1160,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                       </div>
 
                       {isEditing ? (
-                        <div className="mb-1.5 mt-1.5 flex flex-col gap-2 rounded-xl border border-border/70 bg-surface px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-end">
+                        <div className="mb-1.5 mt-1.5 flex flex-col gap-2 pl-7 text-xs sm:flex-row sm:items-center sm:justify-end">
                           <Select
                             className="is-compact sm:w-48"
                             value={entry.is_captain ? "captain" : entry.is_spirit_captain ? "spirit" : ""}
@@ -1175,10 +1221,8 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                   <span className="text-xs text-ink-muted">{playerDirectory.length} total</span>
                 </div>
 
-                <div className="space-y-2 rounded-xl border border-border-strong bg-surface p-2.5 sm:p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                    Possible duplicates
-                  </p>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-ink">Possible duplicates</p>
                   {playerDirectory.length === 0 ? (
                     <p className="text-xs text-ink-muted">
                       No players yet. Use the form to add your first athlete.
@@ -1192,14 +1236,14 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                       No players match the current player name.
                     </p>
                   ) : (
-                    <ul className="space-y-2">
+                    <ul className="divide-y divide-border">
                       {playerOptions.map((entry) => {
                         const isAssigned = rosterPlayerIds.has(entry.player.id);
 
                         return (
                           <li
                             key={`dup-${entry.player.id}`}
-                            className={`flex items-center justify-between gap-2 rounded-lg border border-border/60 px-2 py-1.5 sm:px-2.5 ${
+                            className={`flex items-center justify-between gap-2 py-1.5 ${
                               isAssigned ? "bg-surface-muted/50 text-ink-muted" : ""
                             }`}
                           >
@@ -1240,7 +1284,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
               </section>
 
               <form className="space-y-3 border-t border-border-strong pt-4 sm:space-y-4 sm:pt-5" onSubmit={handlePlayerSubmit}>
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-strong bg-surface px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   {playerForm.id ? (
                     <span className="min-w-0 text-ink">
                       Editing{" "}
@@ -1285,7 +1329,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
                       >
                         <option value="">Select</option>
                         <option value="M">M</option>
-                        <option value="W">W</option>
+                        <option value="F">F</option>
                       </Select>
                     </Field>
                     <Field label="Jersey # (optional)" htmlFor="player-jersey">

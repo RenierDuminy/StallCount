@@ -41,7 +41,7 @@ const ROUTE_META = [
   {
     pattern: /^\/matches\/[^/]+$/,
     title: "Match | StallCount",
-    description: "Live score, point-by-point log and stats for this match.",
+    description: "Live score, match log and stats for this match.",
   },
   {
     pattern: /^\/teams$/,

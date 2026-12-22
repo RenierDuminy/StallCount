@@ -5,7 +5,6 @@ import { getEventHierarchy } from "../services/leagueService";
 import { getSpiritScoresByEvent } from "../services/teamService";
 import {
   SPIRIT_DIMENSIONS,
-  SPIRIT_MAX_SCORE,
   SPIRIT_MAX_TOTAL,
   buildSpiritRanking,
   formatSpiritScore,
@@ -153,7 +152,6 @@ export default function EventSpiritPage() {
         <SectionShell as="header" className="w-full max-w-none space-y-3 py-4 sm:py-5">
           <SectionHeader
             title={event?.name ? `${event.name} – Spirit` : "Event spirit"}
-            description={`The average spirit score each team received from its opponents: 0 to ${SPIRIT_MAX_SCORE} in each WFDF category, ${MAX_TOTAL} in total.`}
           />
           {error ? <div className="sc-alert is-error">{error}</div> : null}
         </SectionShell>
@@ -173,55 +171,34 @@ export default function EventSpiritPage() {
             No teams found for this event.
           </p>
         ) : (
-          <>
+          // Stacked on a phone; from 768px (split screen) the profile sits in
+          // a column beside the rankings and stays in view while they scroll.
+          <div className={summary ? "grid items-start gap-8 md:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]" : ""}>
             {summary ? (
-              <section className="min-w-0 space-y-4">
+              <section className="min-w-0 space-y-4 md:sticky md:top-4">
                 <SectionHeader
                   className="sc-theme-rule pb-3"
                   title="Event spirit profile"
                   description={`Average of all ${summary.teams} rated teams.`}
                 />
-                <div className="grid gap-5 md:grid-cols-2 md:items-center">
+                <div>
                   <div>
-                    <div className="mx-auto w-full max-w-md rounded-2xl border border-border bg-white">
+                    <div className="mx-auto w-full max-w-md rounded-2xl border border-border bg-white md:max-w-none">
                       <SpiritRadarChart
                         large
+                        valueDigits={2}
                         values={summary.average}
                         title="Event average"
-                        totalLabel={summary.averageTotal.toFixed(1)}
+                        totalLabel={summary.averageTotal.toFixed(2)}
                         showBaseline={false}
                       />
                     </div>
-                    <div className="mt-3 flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-sm text-ink-muted">
-                      <span className="flex items-center gap-2">
-                        <span className="inline-block h-0.5 w-5 bg-team-a" /> Average
-                      </span>
-                    </div>
                   </div>
 
-                  <div className="min-w-0 space-y-4">
-                    <table className="w-full text-sm">
-                      <thead className="text-xs uppercase tracking-wide text-ink-muted">
-                        <tr>
-                          <th className="py-1.5 text-left font-semibold">Category</th>
-                          <th className="w-14 py-1.5 text-center font-semibold">Avg</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {SPIRIT_DIMENSIONS.map(({ key, label }) => (
-                          <tr key={key} className="border-t border-border">
-                            <td className="py-2 pr-2">{label}</td>
-                            <td className="py-2 text-center font-semibold tabular-nums">
-                              {formatSpiritScore(summary.average[key])}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
                 </div>
               </section>
             ) : null}
+            <div className="min-w-0 space-y-8">
             {divisions.map((division) => (
             <section key={division.id} className="min-w-0 space-y-3">
               <SectionHeader className="sc-theme-rule pb-3" title={divisions.length > 1 ? `Team ranking – ${division.name}` : "Team ranking"} />
@@ -233,7 +210,8 @@ export default function EventSpiritPage() {
               </div>
             </section>
             ))}
-          </>
+            </div>
+          </div>
         )}
       </SectionShell>
     </div>

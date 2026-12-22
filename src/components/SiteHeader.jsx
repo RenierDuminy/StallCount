@@ -41,6 +41,39 @@ function isLinkActive(linkTo, location) {
   return location.pathname === "/" && location.hash === hashTarget;
 }
 
+// Initials for the profile button: the account's name, else its email.
+function getAccountInitials(user) {
+  const meta = user?.user_metadata || {};
+  const name = (meta.full_name || meta.name || "").toString().trim();
+  if (name && !name.includes("@")) {
+    return name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word[0].toUpperCase())
+      .join("");
+  }
+  return (user?.email || "?").charAt(0).toUpperCase();
+}
+
+// The Google account's picture when there is one (Google sign-in stores it as
+// avatar_url / picture); the initials show if there is none or it fails to load.
+function AccountAvatar({ user }) {
+  const meta = user?.user_metadata || {};
+  const url = meta.avatar_url || meta.picture || "";
+  const [failedUrl, setFailedUrl] = useState("");
+  if (!url || failedUrl === url) return getAccountInitials(user);
+  return (
+    <img
+      src={url}
+      alt=""
+      referrerPolicy="no-referrer"
+      className="sc-profile-button__image"
+      onError={() => setFailedUrl(url)}
+    />
+  );
+}
+
 function isAdminToneLink(linkTo) {
   return linkTo === "/admin" || linkTo === "/admin/tournament-director";
 }
@@ -132,7 +165,8 @@ export default function SiteHeader() {
           <div className="sc-site-header__actions">
             {user && (
               <nav className="sc-account-links sc-site-header__desktop-only" aria-label="Account">
-                {accountLinks.map((link) => (
+                {/* Profile is the round button at the end of the bar. */}
+                {accountLinks.filter((link) => link.to !== "/user").map((link) => (
                   <Link
                     key={link.to}
                     to={link.to}
@@ -149,8 +183,18 @@ export default function SiteHeader() {
                 Install app
               </button>
             )}
-            {!user && (
-              <Link to="/login" state={{ from: location }} className="sc-header-button is-primary sc-site-header__desktop-only">
+            {user ? (
+              <Link
+                to="/user"
+                className="sc-profile-button"
+                aria-current={isLinkActive("/user", location) ? "page" : undefined}
+                aria-label="Profile"
+                title="Profile"
+              >
+                <AccountAvatar user={user} />
+              </Link>
+            ) : (
+              <Link to="/login" state={{ from: location }} className="sc-header-button is-primary">
                 Log in
               </Link>
             )}
@@ -199,18 +243,13 @@ export default function SiteHeader() {
                   ))}
                 </>
               )}
-              <div className="sc-site-header__menu-actions">
-                {!user && (
-                  <Link to="/login" state={{ from: location }} className="sc-header-button is-primary">
-                    Log in
-                  </Link>
-                )}
-                {runningAsApp ? null : (
+              {runningAsApp ? null : (
+                <div className="sc-site-header__menu-actions">
                   <button type="button" onClick={handleInstallClick} className="sc-header-button">
                     Install app
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </nav>
           </div>
         )}

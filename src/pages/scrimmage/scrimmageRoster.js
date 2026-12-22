@@ -2,7 +2,7 @@ import { formatPlayerLabel, sortPlayersByName } from "../../utils/playerList";
 
 // Scrimmage rosters are typed on the setup page as text.
 
-/** One player per line: "Emma Belcher #7", "7 Emma Belcher" or just a name. */
+/** One player per line: "John Doe #7", "7 John Doe" or just a name. */
 export function parseRosterText(text) {
   return String(text || "")
     .split(/\r?\n/)

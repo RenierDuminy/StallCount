@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Card, Panel, SectionHeader, SectionShell } from "../components/ui/primitives";
 import {
-  ADMIN_ACCESS_ACCESS_ROLES,
   ADMIN_OVERRIDE_PERMISSIONS,
   CAPTAIN_ACCESS_PERMISSIONS,
   EVENT_ACCESS_PERMISSIONS,
@@ -72,15 +71,6 @@ const ADMIN_MODULES = [
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
     gate: { permissions: SYS_ADMIN_ACCESS_PERMISSIONS },
-  },
-  {
-    label: "Access control",
-    description:
-      "Scan every account, view their IDs, and change access tiers without leaving the admin hub.",
-    to: "/admin/access",
-    accent: "border border-admin-border bg-admin-bg text-admin-ink",
-    colorVar: "--sc-admin",
-    gate: { roles: ADMIN_ACCESS_ACCESS_ROLES },
   },
   {
     label: "Event access control",
@@ -155,15 +145,6 @@ const ADMIN_MODULES = [
     gate: { roles: TOURNAMENT_DIRECTOR_ACCESS_ROLES },
   },
   {
-    label: "Custom scripts",
-    description:
-      "View, edit, and run bundled admin JS scripts with local browser overrides.",
-    to: "/admin/custom-scripts",
-    accent: "border border-admin-border bg-admin-bg text-admin-ink",
-    colorVar: "--sc-admin",
-    gate: { permissions: SYS_ADMIN_ACCESS_PERMISSIONS },
-  },
-  {
     label: "Spirit scores",
     description: "Capture and review spirit scores for completed matches.",
     to: "/spirit-scores",
@@ -219,7 +200,7 @@ export default function AdminPage() {
   return (
     <div className="pb-16 text-ink">
       <SectionShell as="header" className="py-6">
-        <Card className="space-y-4 p-6 sm:p-8">
+        <Card className="space-y-4 p-6 shadow-none! sm:p-8">
           <SectionHeader
             title="Admin tools"
             description="Choose your workspace to access the specialised controls you need."
@@ -233,7 +214,7 @@ export default function AdminPage() {
             <div key={module.label} className="contents">
               <Panel
                 variant="tinted"
-                className="flex h-full flex-col justify-between p-6 transition hover:-translate-y-0.5"
+                className="flex h-full flex-col justify-between p-6 shadow-none!"
               >
                 <header className="space-y-2">
                   <div className="inline-block">
@@ -246,7 +227,7 @@ export default function AdminPage() {
                   </div>
                   <p className="text-sm text-ink-muted">{module.description}</p>
                 </header>
-                <Link to={module.to} className="mt-6 sc-button">
+                <Link to={module.to} className="mt-6 sc-button hover:translate-y-0! hover:shadow-none!">
                   Open {module.label}
                 </Link>
               </Panel>

@@ -10,7 +10,6 @@ import ErrorBoundary from "./components/ErrorBoundary";
 
 import AppLayout from "./components/AppLayout";
 import {
-  ADMIN_ACCESS_ACCESS_ROLES,
   CAPTAIN_ACCESS_PERMISSIONS,
   EVENT_ACCESS_PERMISSIONS,
   MEDIA_ACCESS_PERMISSIONS,
@@ -41,7 +40,6 @@ const ScrimmagePage = lazy(() => import("./pages/ScrimmagePage"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage"));
 const CaptainPage = lazy(() => import("./pages/CaptainPage"));
 const SysAdminPage = lazy(() => import("./pages/SysAdminPage"));
-const PlayerMergePage = lazy(() => import("./pages/PlayerMergePage"));
 // Dev server only (`npm run dev`): left out of the production build entirely.
 const DEV_TOOLS = import.meta.env.DEV;
 const NotificationPreviewPage = DEV_TOOLS ? lazy(() => import("./pages/dev/NotificationPreviewPage")) : null;
@@ -52,8 +50,6 @@ const UserPage = lazy(() => import("./pages/UserPage"));
 const ApiPage = lazy(() => import("./pages/ApiPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
-const CustomScriptsPage = lazy(() => import("./pages/CustomScriptsPage"));
-const AdminAccessPage = lazy(() => import("./pages/AdminAccessPage"));
 const EventAccessPage = lazy(() => import("./pages/EventAccessPage"));
 const SignupManagementPage = lazy(() => import("./pages/SignupManagementPage"));
 const SpiritScoresPage = lazy(() => import("./pages/SpiritScoresPage"));
@@ -130,6 +126,19 @@ function Guarded({ name, children }) {
  * (vercel.json); this covers an installed PWA, whose service worker answers
  * navigations itself. Retire after 2027-01-13.
  */
+// Opens System admin on one tab (the page remembers its tab in localStorage).
+// Player de-duplication, Access control and Custom scripts were pages of
+// their own until 2026-12-20.
+function SysAdminTabRedirect({ tab }) {
+  try {
+    window.localStorage.setItem("stallcount:sysadmin:tab", JSON.stringify(tab));
+  } catch {
+    // Storage unavailable: System admin opens on its default tab.
+  }
+  // Keep the query: Custom scripts reads ?script= and ?eventId=.
+  return <Navigate to={`/admin/system${window.location.search}`} replace />;
+}
+
 function MovedPath({ from = null, to }) {
   const { pathname, search, hash } = useLocation();
   const rest = from ? pathname.slice(from.length) : "";
@@ -198,14 +207,7 @@ export default function AppRoutes() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/admin/access"
-            element={
-              <ProtectedRoute allowedRoles={ADMIN_ACCESS_ACCESS_ROLES}>
-                <Guarded name="Access control"><AdminAccessPage /></Guarded>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/admin/access" element={<SysAdminTabRedirect tab="access" />} />
           <Route
             path="/admin/event-access"
             element={
@@ -283,14 +285,7 @@ export default function AppRoutes() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/admin/custom-scripts"
-            element={
-              <ProtectedRoute allowedPermissions={SYS_ADMIN_ACCESS_PERMISSIONS}>
-                <Guarded name="Custom scripts"><CustomScriptsPage /></Guarded>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/admin/custom-scripts" element={<SysAdminTabRedirect tab="scripts" />} />
           <Route
             path="/captain"
             element={
@@ -307,16 +302,7 @@ export default function AppRoutes() {
               </ProtectedRoute>
             }
           />
-          {/* Same admin_override gate as /admin/system: the merge deletes
-              player rows and rewrites every reference to them. */}
-          <Route
-            path="/admin/system/player-merge"
-            element={
-              <ProtectedRoute allowedPermissions={SYS_ADMIN_ACCESS_PERMISSIONS}>
-                <Guarded name="Player merge"><PlayerMergePage /></Guarded>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/admin/system/player-merge" element={<SysAdminTabRedirect tab="player-merge" />} />
           {DEV_TOOLS && (
             <Route
               path="/admin/system/notification-preview"

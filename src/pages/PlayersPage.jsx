@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { getEventPlayerMatchStats } from "../services/teamService";
-import { getEventsList } from "../services/leagueService";
-import { Panel, SectionShell, Field, Input, Select } from "../components/ui/primitives";
+import { getEventRosterDivisions, getEventsList } from "../services/leagueService";
+import { getEventRosters } from "../services/playerService";
+import ScrollEdgeFades from "../components/ScrollEdgeFades";
+import { SectionShell, Field, Input, Select } from "../components/ui/primitives";
 import { playerPath, teamPath } from "../utils/links";
 import { EVENT_SECTIONS, getEventSectionPath } from "./eventWorkspaces";
 import { useEventSectionRoute, useLegacyEventSectionRedirect } from "./eventRouteHooks";
@@ -62,6 +64,9 @@ function PlayersPage({ eventId }) {
   const [eventsLoading, setEventsLoading] = useState(true);
   const [eventsError, setEventsError] = useState(null);
   const [rows, setRows] = useState([]);
+  // The full event roster, so players with no recorded stats are listed too.
+  const [rosterRows, setRosterRows] = useState([]);
+  const [rosterDivisions, setRosterDivisions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
@@ -100,6 +105,8 @@ function PlayersPage({ eventId }) {
     async function loadStats() {
       if (!eventFilter) {
         setRows([]);
+        setRosterRows([]);
+        setRosterDivisions([]);
         setError(null);
         setLoading(false);
         return;
@@ -108,9 +115,16 @@ function PlayersPage({ eventId }) {
       setLoading(true);
       setError(null);
       try {
-        const data = await getEventPlayerMatchStats(eventFilter);
+        // The roster is extra: if it fails, the statistics still show.
+        const [data, roster, divisions] = await Promise.all([
+          getEventPlayerMatchStats(eventFilter),
+          getEventRosters(eventFilter).catch(() => []),
+          getEventRosterDivisions(eventFilter).catch(() => []),
+        ]);
         if (!ignore) {
           setRows(data || []);
+          setRosterRows(roster || []);
+          setRosterDivisions(divisions || []);
         }
       } catch (err) {
         if (!ignore) {
@@ -144,16 +158,21 @@ function PlayersPage({ eventId }) {
         map.set(division.id, division.name || "Division");
       }
     });
+    rosterDivisions.forEach((division) => {
+      if (division?.id && !map.has(division.id)) {
+        map.set(division.id, division.name || "Division");
+      }
+    });
 
     return Array.from(map.entries())
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [rows]);
+  }, [rows, rosterDivisions]);
 
   // A division this event does not have (an old link): drop the filter once
   // the statistics have loaded, so it is not cleared while they load.
   useEffect(() => {
-    if (!divisionFilter || loading || rows.length === 0) {
+    if (!divisionFilter || loading || (rows.length === 0 && rosterDivisions.length === 0)) {
       return;
     }
 
@@ -164,7 +183,7 @@ function PlayersPage({ eventId }) {
     if (!divisionStillAvailable) {
       setSearchParams({}, { replace: true });
     }
-  }, [divisionFilter, divisionOptions, loading, rows.length, setSearchParams]);
+  }, [divisionFilter, divisionOptions, loading, rows.length, rosterDivisions.length, setSearchParams]);
 
   const filteredRows = useMemo(() => {
     if (!divisionFilter) {
@@ -227,6 +246,32 @@ function PlayersPage({ eventId }) {
       }
     });
 
+    // Rostered players with no recorded stats, in the selected division's teams.
+    const divisionTeamIds = divisionFilter
+      ? new Set(rosterDivisions.find((division) => String(division.id) === String(divisionFilter))?.teamIds ?? [])
+      : null;
+    rosterRows.forEach((entry) => {
+      const playerId = entry.player?.id;
+      if (!playerId || map.has(playerId)) return;
+      if (divisionTeamIds && !divisionTeamIds.has(entry.team_id)) return;
+      const teamName = entry.team?.short_name || entry.team?.name || null;
+      map.set(playerId, {
+        playerId,
+        playerName: entry.player?.name || "Player",
+        jerseyNumber: entry.player?.jersey_number ?? null,
+        goals: 0,
+        assists: 0,
+        blocks: 0,
+        turnovers: 0,
+        games: 0,
+        matchIds: new Set(),
+        teamOptions: new Map(
+          teamName ? [[entry.team_id, { id: entry.team_id, name: teamName, goals: 0, assists: 0, total: 0 }]] : [],
+        ),
+        callahans: 0,
+      });
+    });
+
     return Array.from(map.values()).map((entry) => {
       const games = entry.matchIds.size || 0;
       const total = entry.goals + entry.assists + entry.callahans;
@@ -243,24 +288,18 @@ function PlayersPage({ eventId }) {
         total,
         teamId: primaryTeam?.id ?? null,
         teamName: primaryTeam?.name ?? null,
+        // Active: at least one stat row (a game with something recorded).
+        isActive: entry.matchIds.size > 0,
       };
     });
-  }, [filteredRows]);
+  }, [divisionFilter, filteredRows, rosterDivisions, rosterRows]);
 
-  const filteredAggregated = useMemo(() => {
-    return aggregatedRows.filter((row) => {
-      const name = row.playerName.toLowerCase();
-      const jersey = String(row.jerseyNumber ?? "");
+  const activeCount = aggregatedRows.filter((row) => row.isActive).length;
 
-      if (filters.search && !name.includes(filters.search) && !jersey.includes(filters.search)) {
-        return false;
-      }
-      return true;
-    });
-  }, [aggregatedRows, filters]);
-
-  const sortedRows = useMemo(() => {
-    const list = [...filteredAggregated];
+  // Ranked over everyone, then searched: a player keeps their rank number
+  // while the list shrinks.
+  const rankedRows = useMemo(() => {
+    const list = [...aggregatedRows];
     list.sort((a, b) => {
       const getValue = (row, key) => {
         switch (key) {
@@ -300,8 +339,16 @@ function PlayersPage({ eventId }) {
       }
       return a.playerName.localeCompare(b.playerName);
     });
-    return list;
-  }, [filteredAggregated, sortBy, sortDirection]);
+    return list.map((row, index) => ({ ...row, rank: index + 1 }));
+  }, [aggregatedRows, sortBy, sortDirection]);
+
+  const sortedRows = useMemo(() => {
+    const term = filters.search;
+    if (!term) return rankedRows;
+    return rankedRows.filter(
+      (row) => row.playerName.toLowerCase().includes(term) || String(row.jerseyNumber ?? "").includes(term),
+    );
+  }, [rankedRows, filters]);
 
   const toggleSort = (column) => {
     if (sortBy === column) {
@@ -338,7 +385,6 @@ function PlayersPage({ eventId }) {
     setSearchParams(nextFilter ? { divisionId: nextFilter } : {});
   };
 
-  const selectedEvent = events.find((event) => event.id === eventFilter) || null;
   const emptyMessage = eventsError
     ? eventsError
     : !eventFilter
@@ -357,25 +403,12 @@ function PlayersPage({ eventId }) {
           section below a rule). Written with the sc-theme-* classes, so it
           follows the theme (dark by default; see theme.css). */}
       <div className="sc-theme-band">
-        <SectionShell as="header" className="w-full max-w-none space-y-3 py-4 sm:py-5">
-          <div className="space-y-1">
-            <h1 className="text-h2 font-semibold text-ink">
-              {selectedEvent?.name ? `${selectedEvent.name} – Player statistics` : "Player statistics"}
-            </h1>
-            {selectedEvent ? (
-              <p className="text-sm text-ink-muted">
-                {[
-                  selectedEvent.location,
-                  `${selectedEvent.start_date ? new Date(selectedEvent.start_date).toLocaleDateString("en-GB") : "Start TBC"} to ${
-                    selectedEvent.end_date ? new Date(selectedEvent.end_date).toLocaleDateString("en-GB") : "End TBC"
-                  }`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            ) : null}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,14rem)_minmax(0,16rem)] sm:items-end">
+        <SectionShell as="header" className="w-full max-w-none space-y-3 py-4 sm:py-5 lg:px-6! xl:px-[10%]!">
+          {/* From 1024px the title and the pickers share one row; on a full
+              screen (1280px) the pickers sit centred under the title. */}
+          <div className="space-y-3 lg:flex lg:items-end lg:justify-between lg:gap-6 lg:space-y-0 xl:block xl:space-y-3">
+          <h1 className="text-h2 font-semibold text-ink">Player statistics</h1>
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,14rem)_minmax(0,16rem)] sm:items-end xl:justify-center">
             <Field label="Event" htmlFor="player-event-filter">
               <Select
                 id="player-event-filter"
@@ -422,28 +455,29 @@ function PlayersPage({ eventId }) {
               />
             </Field>
           </div>
+          </div>
           {error ? <div className="sc-alert is-error">{error}</div> : null}
         </SectionShell>
       </div>
 
-      <SectionShell as="main" className="w-full max-w-none space-y-6 py-4 sm:py-6">
-        <section className="min-w-0 space-y-4">
-          <div className="space-y-1 sc-theme-rule pb-3">
-            <h2 className="text-2xl font-semibold text-ink">Player stats</h2>
-            <p className="text-sm text-ink-muted">
-              {eventFilter
-                ? `Showing ${sortedRows.length} of ${aggregatedRows.length} players${
-                    divisionFilter ? " in the selected division" : ""
-                  }`
-                : "Select an event to load player stats"}
+      {/* Edge to edge on a phone; from 768px the table keeps the same side
+          margins as the header above it, much wider on a full screen. */}
+      <SectionShell as="main" className="w-full max-w-none space-y-6 py-3 sm:py-4 px-0! sm:px-0! md:px-6! lg:px-6! xl:px-[10%]!">
+        <section className="min-w-0 space-y-2">
+          {eventFilter && !loading && aggregatedRows.length ? (
+            <p className="px-3 text-sm text-ink-muted sm:px-6 md:px-0">
+              {`${aggregatedRows.length} players, ${activeCount} active${
+                divisionFilter ? " in the selected division" : ""
+              }`}
+              {sortedRows.length !== aggregatedRows.length ? ` · showing ${sortedRows.length}` : ""}
             </p>
-          </div>
+          ) : null}
 
           {emptyMessage ? (
             <p className="py-6 text-center text-sm text-ink-muted">{emptyMessage}</p>
           ) : (
-            <Panel ref={tablePanelRef} className="overflow-x-auto p-0">
-              <table className="min-w-full divide-y divide-border text-left text-sm text-ink">
+            <ScrollEdgeFades scrollElementRef={tablePanelRef}>
+              <table className="min-w-full border-y border-border divide-y divide-border text-left text-sm text-ink">
                 <thead className="text-xs font-semibold uppercase tracking-wide">
                   <tr>
                     <th className="py-2 pl-3 pr-1.5 text-center" aria-label="Rank">#</th>
@@ -471,10 +505,14 @@ function PlayersPage({ eventId }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-divider">
-                  {sortedRows.map((row, index) => (
-                    <tr key={row.playerId} className="transition-colors sc-theme-row">
+                  {sortedRows.map((row) => (
+                    <tr
+                      key={row.playerId}
+                      className={`transition-colors sc-theme-row ${row.isActive ? "" : "text-ink-muted"}`}
+                      title={row.isActive ? undefined : "No stats recorded at this event"}
+                    >
                       <td className="py-1.5 pl-3 pr-1.5 text-center text-xs font-semibold text-ink">
-                        {index + 1}
+                        {row.rank}
                       </td>
                       <td className="py-1.5 pl-1.5 pr-3">
                         <div className="flex items-center gap-2">
@@ -522,7 +560,7 @@ function PlayersPage({ eventId }) {
                   ))}
                 </tbody>
               </table>
-            </Panel>
+            </ScrollEdgeFades>
           )}
         </section>
       </SectionShell>

@@ -11,7 +11,7 @@ import { invalidateCachedQuery } from "../../utils/queryCache";
 import { BULK_ROSTER_COLUMNS, parseBulkRosterText, planBulkRoster } from "../../services/bulkRosterImport";
 
 const ACTION_LABELS = { create: "New player", add: "Add to roster", skip: "Already on roster" };
-const EXAMPLE = "team\tname\tgender\tbirthday\tjersey\trole\nSharks\tJane Mokoena\tW\t1999-04-12\t7\tcaptain";
+const EXAMPLE = "team\tname\tgender\tbirthday\tjersey\trole\nSharks\tMary Major\tF\t1999-04-12\t7\tcaptain\nSharks\tJoe Bloggs\tM\t2001-09-30\t12\t\nOtters\tRichard Roe\tM\t1997-02-03\t\t";
 
 /**
  * Event access: paste a list to create players and put them on this event's

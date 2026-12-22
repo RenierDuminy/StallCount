@@ -510,7 +510,7 @@ async function processEvent(event: LiveEventRow, scope: MatchScope | undefined, 
   }
 
   // Wording: general for everyone, except a profile that follows a player
-  // named on this row, which gets the player's own wording ("Emma Belcher
+  // named on this row, which gets the player's own wording ("John Doe
   // scores"). Built once per distinct wording.
   const data = (event.data ?? {}) as Record<string, unknown>;
   const matchInfo = {

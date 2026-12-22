@@ -125,6 +125,50 @@ async function countRows(supabase, table) {
   return count ?? 0;
 }
 
+// KEEP IN STEP with getMatchesPlayedCount / getPointsLoggedCount /
+// getFinalSpiritScoreCount / getFirstEventYear in src/services/statsService.ts.
+async function countQuery(label, query) {
+  const { count, error } = await query;
+  if (error) throw new Error(`${label}: ${error.message || "read failed"}`);
+  return count ?? 0;
+}
+
+function countMatchesPlayed(supabase) {
+  return countQuery(
+    "matches played count",
+    supabase.from("matches").select("id", { count: "exact", head: true }).in("status", CONCLUDED_STATUSES),
+  );
+}
+
+function countPointsLogged(supabase) {
+  return countQuery(
+    "points count",
+    supabase
+      .from("match_logs")
+      .select("id, event:match_events!inner(code)", { count: "exact", head: true })
+      .in("event.code", ["score", "callahan"]),
+  );
+}
+
+function countFinalSpiritScores(supabase) {
+  return countQuery(
+    "spirit scores count",
+    supabase.from("spirit_scores").select("id", { count: "exact", head: true }).eq("is_final", true),
+  );
+}
+
+async function readFirstEventYear(supabase) {
+  const { data, error } = await supabase
+    .from("events")
+    .select("start_date")
+    .not("start_date", "is", null)
+    .order("start_date", { ascending: true })
+    .limit(1);
+  if (error) throw new Error(`first event year: ${error.message || "read failed"}`);
+  const year = Number.parseInt(String(data?.[0]?.start_date ?? "").slice(0, 4), 10);
+  return Number.isFinite(year) ? year : null;
+}
+
 export async function buildHomeSummary(supabase, section, limits) {
   const loadedAt = new Date().toISOString();
 
@@ -188,6 +232,10 @@ export async function buildHomeSummary(supabase, section, limits) {
       settle(countRows(supabase, "player")),
       settle(countRows(supabase, "teams")),
       settle(countRows(supabase, "events")),
+      settle(countMatchesPlayed(supabase)),
+      settle(countPointsLogged(supabase)),
+      settle(countFinalSpiritScores(supabase)),
+      settle(readFirstEventYear(supabase)),
     ]);
     requireFulfilled(results[0]);
     return {
@@ -196,8 +244,21 @@ export async function buildHomeSummary(supabase, section, limits) {
         players: valueOr(results[1], 0),
         teams: valueOr(results[2], 0),
         events: valueOr(results[3], 0),
+        matchesPlayed: valueOr(results[4], 0),
+        points: valueOr(results[5], 0),
+        spiritScores: valueOr(results[6], 0),
+        firstYear: valueOr(results[7], null),
       },
-      failures: failuresOf(results, ["events", "players count", "teams count", "events count"]),
+      failures: failuresOf(results, [
+        "events",
+        "players count",
+        "teams count",
+        "events count",
+        "matches played count",
+        "points count",
+        "spirit scores count",
+        "first event year",
+      ]),
       loadedAt,
     };
   }

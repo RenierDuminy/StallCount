@@ -1,6 +1,6 @@
 /**
  * The house way to list players (as on Player statistics): alphabetical by
- * name, with the jersey number after it ("Emma Belcher #7"). Use these for any
+ * name, with the jersey number after it ("John Doe #7"). Use these for any
  * list or picker of players. Players without a number sort with the rest by
  * name and show no "#".
  */

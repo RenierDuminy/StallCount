@@ -123,7 +123,7 @@ function Highlight({ label, value, detail }) {
   );
 }
 
-export default function EventSummaryPanel({ eventId }) {
+export default function EventSummaryPanel({ eventId, compact = false }) {
   const fetcher = useCallback(
     ({ forceRefresh } = {}) =>
       getMatchesByEvent(eventId, null, { includeFinished: true, forceRefresh }),
@@ -144,6 +144,35 @@ export default function EventSummaryPanel({ eventId }) {
   const summary = summarizeEventMatches(data || []);
   if (summary.total === 0) {
     return <p className="text-sm text-ink-muted">No matches have been scheduled for this event yet.</p>;
+  }
+
+  // Condensed (under a selected event on the Events page): progress, one line
+  // of counts and the next match; no stat grid or highlights.
+  if (compact) {
+    const counts = [
+      `${summary.teams} ${summary.teams === 1 ? "team" : "teams"}`,
+      summary.live > 0 ? `${summary.live} live` : null,
+      `${summary.scheduled} scheduled`,
+      summary.totalPoints > 0 ? `${summary.totalPoints} points scored` : null,
+    ].filter(Boolean);
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-ink">
+          <span className="font-semibold tabular-nums">{summary.percentComplete}% complete</span>
+          <span className="text-ink-muted">{` · ${summary.completed} of ${summary.playable} matches`}</span>
+        </p>
+        <p className="text-sm text-ink-muted">{counts.join(" · ")}</p>
+        {summary.nextMatch ? (
+          <p className="text-sm text-ink">
+            <span className="text-ink-muted">Next up </span>
+            <span className="font-semibold">
+              {`${teamName(summary.nextMatch.team_a, "TBC")} vs ${teamName(summary.nextMatch.team_b, "TBC")}`}
+            </span>
+            <span className="text-ink-muted">{` · ${formatNextStart(summary.nextMatch.start_time)}`}</span>
+          </p>
+        ) : null}
+      </div>
+    );
   }
 
   const highlights = [];

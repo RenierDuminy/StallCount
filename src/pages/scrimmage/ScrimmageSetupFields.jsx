@@ -28,7 +28,7 @@ export default function ScrimmageSetupFields({ form, onChange, rules, setRules }
             rows={5}
             value={form.rosterA}
             onChange={set("rosterA")}
-            placeholder={"One player per line, e.g.\nEmma Belcher #7"}
+            placeholder={"One player per line, e.g.\nJoe Bloggs #7\nMary Major #12\nRichard Roe"}
             className={FIELD_CLASS}
           />
         </label>
@@ -38,7 +38,7 @@ export default function ScrimmageSetupFields({ form, onChange, rules, setRules }
             rows={5}
             value={form.rosterB}
             onChange={set("rosterB")}
-            placeholder={"One player per line, e.g.\nEmma Belcher #7"}
+            placeholder={"One player per line, e.g.\nJane Smith #4\nFred Nerk #9\nJohn Q Public"}
             className={FIELD_CLASS}
           />
         </label>

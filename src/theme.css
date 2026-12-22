@@ -691,7 +691,7 @@ a:focus-visible {
   display: flex;
   align-items: center;
   gap: 1.5rem;
-  height: 5rem;
+  height: 4rem;
   padding-top: 0;
   padding-bottom: 0;
 }
@@ -714,7 +714,7 @@ a:focus-visible {
 .sc-site-header__logo {
   flex-shrink: 0;
   width: auto;
-  height: 4rem;
+  height: 2.75rem;
   /* Tailwind's preflight caps images at max-width: 100%. The brand link may
      shrink (min-width: 0), so once the nav and actions took their space in a
      narrower window the cap squeezed the logo. The tagline gives way instead. */
@@ -726,14 +726,15 @@ a:focus-visible {
    and the bar shrinks around it (80px -> 66px). */
 @media (max-width: 639px) {
   .sc-site-header__bar {
-    height: 4.125rem;
+    height: 3.5rem;
   }
 
   .sc-site-header__logo {
-    height: 3.25rem;
+    height: 2.25rem;
   }
 }
 
+/* The name beside the logo, as on hub-style sites. */
 .sc-site-header__tagline {
   min-width: 0;
   overflow: hidden;
@@ -744,44 +745,126 @@ a:focus-visible {
   color: #fff;
 }
 
-/* On narrow phones the bold tagline would push the menu button off-screen,
-   so it wraps onto two lines instead. */
-@media (max-width: 419px) {
+/* The name always sits beside the logo. Where space is short it wraps onto
+   two lines rather than pushing the menu button off-screen. */
+@media (max-width: 1279px) {
   .sc-site-header__tagline {
-    min-width: 0;
-    line-height: 1.25;
+    max-width: 9.5rem;
+    line-height: 1.2;
     white-space: normal;
   }
 }
 
+@media (max-width: 379px) {
+  .sc-site-header__tagline {
+    max-width: 6.5rem;
+    font-size: var(--sc-text-caption);
+  }
+}
+
+/* The main links sit on the right, beside the account controls; the page
+   you are on is bold with an accent underline. */
 .sc-site-header__nav {
   display: none;
-  align-self: stretch;
-  gap: 0.125rem;
+  align-items: center;
+  gap: 1.25rem;
+  margin-left: auto;
 }
 
 .sc-nav-link {
   display: inline-flex;
   align-items: center;
-  padding: 3px 0.75rem 0;
-  border-bottom: 3px solid transparent;
+  min-height: 2.75rem;
   font-size: var(--sc-text-small);
   font-weight: 600;
   white-space: nowrap;
   color: #fff;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 8px;
   transition:
     color var(--sc-transition-fast),
-    border-color var(--sc-transition-fast);
+    text-decoration-color var(--sc-transition-fast);
 }
 
 .sc-nav-link:hover {
-  color: var(--sc-ink-strong);
-  border-bottom-color: rgba(255, 255, 255, 0.25);
+  color: var(--sc-accent);
 }
 
-.sc-nav-link[aria-current="page"] {
+.sc-nav-link[aria-current="page"],
+.sc-nav-link.is-active {
+  font-weight: 800;
   color: var(--sc-ink-strong);
-  border-bottom-color: var(--sc-accent);
+  text-decoration-color: var(--sc-accent);
+}
+
+/* "More": the overflow menu after the main options. */
+.sc-nav-more {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sc-nav-more__button {
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.sc-nav-more__button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.sc-nav-more__menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: 12rem;
+  margin-top: 0.5rem;
+  padding: 0.375rem;
+  border: 1px solid var(--sc-border-strong);
+  border-radius: var(--sc-radius-md);
+  background: var(--sc-surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.sc-nav-more__link {
+  display: flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border-radius: var(--sc-radius-sm);
+  font-size: var(--sc-text-small);
+  font-weight: 600;
+  color: #fff;
+}
+
+.sc-nav-more__link:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--sc-ink-strong);
+}
+
+.sc-nav-more__link[aria-current="page"] {
+  font-weight: 800;
+  color: var(--sc-ink-strong);
+  text-decoration: underline;
+  text-decoration-color: var(--sc-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+.sc-nav-more__link:focus-visible,
+.sc-nav-more__button:focus-visible {
+  outline: 2px solid var(--sc-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .sc-nav-link:focus-visible,
@@ -849,6 +932,45 @@ a:focus-visible {
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
+}
+
+/* Signed in: a round button with the account's initials, opening Profile. */
+.sc-profile-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: var(--sc-text-caption);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  transition: border-color var(--sc-transition-fast);
+}
+
+.sc-profile-button__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sc-profile-button:hover {
+  border-color: var(--sc-accent);
+  color: #fff;
+}
+
+.sc-profile-button[aria-current="page"] {
+  border: 2px solid var(--sc-accent);
+}
+
+.sc-profile-button:focus-visible {
+  outline: 2px solid var(--sc-accent);
+  outline-offset: 2px;
 }
 
 /* Account links (desktop): a compact row set off from the main nav by an
@@ -929,6 +1051,16 @@ a:focus-visible {
   color: var(--sc-ink-strong);
 }
 
+.sc-site-header__menu-heading {
+  margin: 0.75rem 0 0.25rem;
+  padding: 0 0.75rem;
+  font-size: var(--sc-text-caption);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sc-ink);
+}
+
 /* Separates the public pages from the signed-in ones. */
 .sc-site-header__menu-divider {
   margin: 0.5rem 0;
@@ -958,6 +1090,10 @@ a:focus-visible {
     display: flex;
   }
 
+  .sc-site-header__actions {
+    margin-left: 0;
+  }
+
   .sc-site-header__desktop-only {
     display: inline-flex;
   }
@@ -965,17 +1101,15 @@ a:focus-visible {
   .sc-site-header__mobile-only {
     display: none;
   }
-
-  /* Between 1024 and 1440 the links need the room; the tagline returns
-     once it fits on one line again. */
-  .sc-site-header__tagline {
-    display: none;
-  }
 }
 
-@media (min-width: 1440px) {
+@media (min-width: 1280px) {
+  .sc-site-header__nav {
+    gap: 1.75rem;
+  }
+
   .sc-site-header__tagline {
-    display: inline;
+    font-size: var(--sc-text-body);
   }
 }
 
@@ -1007,10 +1141,13 @@ a:focus-visible {
   font-family: "Satoshi", var(--sc-font-body);
 }
 
+/* One gap between every section, at every width: the shell's blocks (hero,
+   the main column, the lists, the grid) are spaced like the sections inside
+   a column. */
 .home-shell {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--home-gap);
 }
 
 .home-column {
@@ -1025,6 +1162,10 @@ a:focus-visible {
   grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr);
   gap: 2rem;
   align-items: start;
+}
+
+.home-columns.is-even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* A lazy section whose content decided to render nothing takes no space. */
@@ -1043,6 +1184,11 @@ a:focus-visible {
   flex-direction: column;
   gap: 0.75rem;
   min-width: 0;
+}
+
+/* A long section keeps the rule above it; short ones are separated by their
+   titles alone. */
+.home-section.is-long {
   padding-top: 0.6rem;
   border-top: 2px solid var(--home-rule);
 }
@@ -1192,83 +1338,412 @@ a:focus-visible {
   background: white;
 }
 
-/* Welcome band */
+/* Hero: a status line, then the introduction (visitors) or a greeting
+   (signed in). Plain on the page, no box: the headline carries it. */
 
-.home-welcome {
-  position: relative;
-  padding: 1.25rem 1rem 1.1rem;
-  border: 1px solid var(--home-border-strong);
-  border-radius: var(--home-radius);
-  background:
-    radial-gradient(circle at 12% 0%, rgba(99, 255, 160, 0.14), transparent 55%),
-    radial-gradient(circle at 90% 10%, rgba(198, 255, 98, 0.1), transparent 45%),
-    linear-gradient(150deg, #0c261d, #0a1814);
+.home-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0;
 }
 
-.home-welcome__title {
-  margin: 0;
-  padding-right: 4.5rem;
-  font-size: var(--sc-text-h1);
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
+.home-hero__badge-row {
+  display: flex;
+  max-width: 100%;
+  margin-bottom: 0.75rem;
+}
+
+.home-hero__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--home-border-strong);
+  border-radius: 999px;
+  background: var(--home-band);
+  color: var(--sc-ink);
+  font-size: var(--sc-text-caption);
+  font-weight: 700;
+}
+
+.home-hero__badge:hover {
+  border-color: var(--sc-accent);
   color: var(--sc-ink-strong);
 }
 
-.home-welcome__lead {
+.home-hero__badge.is-live {
+  border-color: var(--sc-live-border);
+  background: var(--sc-live-bg);
+  color: var(--sc-live-ink);
+}
+
+.home-hero__badge:focus-visible {
+  outline: 2px solid var(--sc-accent);
+  outline-offset: 2px;
+}
+
+.home-hero__badge-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-hero__title,
+.home-hero__greeting {
+  margin: 0;
+  font-size: var(--sc-text-h1);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--sc-ink-strong);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* Holds the heading's height while the session is checked. */
+.home-hero__title.is-pending {
+  min-height: 2.2em;
+}
+
+.home-hero__accent {
+  color: var(--sc-accent);
+}
+
+.home-hero__break {
+  display: none;
+}
+
+.home-hero__lead {
   max-width: 38rem;
   margin: 0.6rem 0 0;
   font-size: var(--sc-text-body);
+  font-weight: 700;
   line-height: 1.5;
   color: var(--sc-ink);
 }
 
-.home-welcome__actions {
-  display: flex;
-  flex-wrap: wrap;
+.home-hero__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.6rem;
-  margin-top: 1rem;
+  width: 100%;
+  margin-top: 1.1rem;
 }
 
-.home-welcome__actions .sc-button {
-  flex: 1 1 auto;
+.home-hero__actions .sc-button {
   min-height: 44px;
+  text-align: center;
 }
 
-.home-welcome__stats {
-  margin: 0.9rem 0 0;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--home-divider);
+@media (min-width: 640px) {
+
+  .home-hero__title {
+    font-size: var(--sc-text-stat);
+  }
+
+  .home-hero__greeting {
+    font-size: var(--sc-text-stat);
+  }
+
+  .home-hero__break {
+    display: inline;
+  }
+
+  .home-hero__lead {
+    font-size: var(--sc-text-lead);
+  }
+
+  .home-hero__actions {
+    display: flex;
+    width: auto;
+    margin-top: 1.5rem;
+  }
+}
+
+/* Events: on now (with games) beside coming soon, from 1024px. */
+
+.home-events-grid {
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .home-events-grid.has-two {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}
+
+.home-event-live {
+  overflow: hidden;
+  border: 1px solid var(--home-border-strong);
+  border-left: 3px solid var(--sc-live);
+  border-radius: var(--home-radius);
+  background: var(--home-surface);
+}
+
+.home-event-live__head {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.75rem 1rem;
+  color: var(--sc-ink);
+}
+
+.home-event-live__head:hover {
+  color: var(--sc-ink);
+}
+
+.home-event-live__head:hover .home-list-card__title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-event-live__mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--home-border-strong);
+  border-radius: var(--home-radius);
+  color: var(--sc-accent);
   font-size: var(--sc-text-small);
-  font-variant-numeric: tabular-nums;
-  color: var(--sc-ink-muted);
+  font-weight: 900;
 }
 
-.home-welcome__dismiss {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
+.home-event-live__matches {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--home-divider);
+  list-style: none;
+}
+
+.home-event-live__matches > li + li {
+  border-top: 1px solid var(--home-divider);
+}
+
+.home-event-live__match {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
   min-height: 44px;
-  padding: 0 0.75rem;
-  border: 0;
-  border-radius: var(--sc-radius-md);
-  background: transparent;
+  padding: 0.5rem 1rem;
   color: var(--sc-ink);
   font-size: var(--sc-text-small);
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
 }
 
-.home-welcome__dismiss:hover {
-  background: rgba(232, 244, 237, 0.06);
+.home-event-live__match:hover {
+  background: var(--home-row-hover);
   color: var(--sc-ink-strong);
 }
 
-.home-welcome__dismiss:focus-visible {
+.home-event-live__team {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-event-live__team.is-a {
+  text-align: right;
+}
+
+.home-event-live__score {
+  min-width: 3.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--sc-ink-muted);
+}
+
+.home-event-live__score.is-live {
+  font-size: var(--sc-text-body);
+  font-weight: 900;
+  color: var(--sc-ink-strong);
+}
+
+.home-event-live__when {
+  font-size: var(--sc-text-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--sc-ink-muted);
+}
+
+.home-event-live__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  min-height: 44px;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--home-divider);
+  background: var(--home-band);
+  color: var(--sc-accent);
+  font-size: var(--sc-text-caption);
+  font-weight: 700;
+}
+
+.home-event-live__foot:hover {
+  color: var(--sc-ink-strong);
+}
+
+/* By the numbers: one row of six from 1024px, three on tablets, two on phones. */
+
+.home-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-numbers__tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.2rem;
+  min-height: 5.5rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--home-border-strong);
+  border-radius: var(--home-radius);
+  background: var(--home-surface);
+}
+
+.home-numbers__value {
+  font-size: var(--sc-text-stat-md);
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--sc-ink-strong);
+}
+
+.home-numbers__pending {
+  height: 1.75rem;
+}
+
+.home-numbers__label {
+  font-size: var(--sc-text-small);
+  font-weight: 700;
+  color: var(--sc-ink);
+}
+
+@media (min-width: 640px) {
+  .home-numbers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .home-numbers__tile {
+    padding: 1.1rem 1.25rem;
+  }
+
+  .home-numbers__value {
+    font-size: var(--sc-text-stat);
+  }
+}
+
+@media (min-width: 1024px) {
+  .home-numbers {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* Everything you need to play: two columns on phones, five from 1024px. */
+
+.home-everything {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-everything__tile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 44px;
+  padding: 0.85rem;
+  border: 1px solid var(--home-border-strong);
+  border-radius: var(--home-radius);
+  background: var(--home-surface);
+  color: var(--sc-ink);
+  transition:
+    border-color var(--sc-transition-fast),
+    background var(--sc-transition-fast);
+}
+
+.home-everything__tile:hover {
+  border-color: var(--sc-accent);
+  background: var(--home-band);
+  color: var(--sc-ink);
+}
+
+.home-everything__tile:focus-visible {
   outline: 2px solid var(--sc-accent);
   outline-offset: 2px;
+}
+
+.home-everything__icon {
+  display: inline-flex;
+  color: var(--sc-accent);
+}
+
+.home-everything__title {
+  margin-top: 0.6rem;
+  font-size: var(--sc-text-body);
+  font-weight: 900;
+  color: var(--sc-ink-strong);
+}
+
+.home-everything__tile:hover .home-everything__title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-everything__line {
+  margin-top: 0.15rem;
+  font-size: var(--sc-text-caption);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--sc-ink-muted);
+}
+
+@media (min-width: 640px) {
+  .home-everything {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .home-everything__tile {
+    padding: 1.1rem 1.25rem;
+  }
+
+  .home-everything__title {
+    margin-top: 1rem;
+    font-size: var(--sc-text-lead);
+  }
+
+  .home-everything__line {
+    font-size: var(--sc-text-small);
+  }
+}
+
+@media (min-width: 1024px) {
+  .home-everything {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
 }
 
 /* Quick links */
@@ -1831,8 +2306,77 @@ a:focus-visible {
   border-bottom: 1px solid var(--home-divider);
 }
 
+/* The event under the "Latest event" heading: centred, white, smaller than
+   the heading, with its location then dates small beneath. */
+.home-recap-event {
+  text-align: center;
+}
+
+.home-recap-event__name {
+  margin: 0;
+  font-size: var(--sc-text-lead);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--sc-ink-strong);
+}
+
+.home-recap-event__place {
+  margin: 0.15rem 0 0;
+  font-size: var(--sc-text-caption);
+  color: var(--sc-ink-muted);
+}
+
+.home-recap-highlights.is-compact {
+  padding: 0;
+  border: 0;
+}
+
 .home-recap-highlight {
   min-width: 0;
+}
+
+/* Phone recap, player leaders: centred. The name and the figure share one
+   size, a little above the label; the team sits small beneath. */
+.home-recap-highlights.is-compact {
+  gap: 1.5rem;
+  margin-top: 0.75rem;
+}
+
+/* The spirit award: body size, so it does not outweigh the players below. */
+.home-recap-highlight.is-player.is-spirit .home-recap-highlight__value {
+  font-size: var(--sc-text-body);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.home-recap-highlight.is-player .home-recap-highlight__label {
+  margin-bottom: 0.35rem;
+}
+
+.home-recap-highlight.is-player {
+  text-align: center;
+}
+
+.home-recap-highlight.is-player .home-recap-highlight__value,
+.home-recap-highlight__figure {
+  font-size: var(--sc-text-lead);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.home-recap-highlight__figure {
+  margin: 0;
+  color: var(--sc-ink);
+}
+
+.home-recap-highlight__team {
+  margin: 0.1rem 0 0;
+  font-size: var(--sc-text-caption);
+  color: var(--sc-ink-muted);
+}
+
+.home-recap-highlight.is-player .home-recap-highlight__stat {
+  font-size: inherit;
 }
 
 .home-recap-highlight__label {
@@ -2046,6 +2590,18 @@ a:focus-visible {
   color: var(--sc-accent);
 }
 
+/* Phone recap: the champion stands out from the other four. */
+.home-recap-standing.is-champion {
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
+  border-left: 3px solid var(--sc-accent);
+  font-size: var(--sc-text-body);
+}
+
+.home-recap-standing.is-champion .home-recap-link {
+  font-weight: 800;
+}
+
 @media (min-width: 640px) {
   .home-recap-champions.is-multi {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2138,29 +2694,11 @@ a:focus-visible {
   }
 
   .home-shell {
-    gap: 1.25rem;
-    padding-top: 1.5rem;
+    padding-top: 1rem;
   }
 
   .home-section-title {
     font-size: var(--sc-text-h2);
-  }
-
-  .home-welcome {
-    padding: 2rem 2rem 1.75rem;
-  }
-
-  .home-welcome__title {
-    padding-right: 5rem;
-    font-size: var(--sc-text-h1);
-  }
-
-  .home-welcome__lead {
-    font-size: var(--sc-text-body);
-  }
-
-  .home-welcome__actions .sc-button {
-    flex: 0 0 auto;
   }
 
   .home-quick-link {
@@ -2197,11 +2735,6 @@ a:focus-visible {
 }
 
 @media (min-width: 1024px) {
-  .home-welcome__title {
-    max-width: 40rem;
-    font-size: var(--sc-text-h1);
-  }
-
   /* Lead card on the left half, four compact cards beside it, more below */
   .home-live-stack {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -4335,5 +4868,173 @@ a.sc-section-link:hover {
   body:has(.scrimmage-report) footer,
   .scrimmage-report-actions {
     display: none !important;
+  }
+}
+
+/* A page section with no box: a rule above it, its heading separates it. */
+.sc-rule-section {
+  min-width: 0;
+  padding-top: 0.75rem;
+  border-top: 2px solid rgba(255, 255, 255, 0.75);
+}
+
+/* An event's summary, the dark part of a selected event card: tucked behind the
+   card's bottom edge (the card keeps its shape), the same width, and slid out
+   from behind it when it opens. */
+.sc-event-summary {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: calc(-1 * var(--sc-radius-md));
+  padding: calc(var(--sc-radius-md) + 0.85rem) 1rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-top: 0;
+  border-radius: 0 0 var(--sc-radius-md) var(--sc-radius-md);
+  background: var(--sc-surface);
+  color: var(--sc-ink);
+  transform-origin: top;
+  animation: sc-event-summary-in 0.22s ease-out;
+}
+
+@keyframes sc-event-summary-in {
+  from {
+    opacity: 0;
+    transform: translateY(-1.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-event-summary {
+    animation: none;
+  }
+}
+
+.sc-event-summary__meta {
+  margin: 0;
+  font-size: var(--sc-text-small);
+  font-weight: 600;
+  color: var(--sc-ink);
+}
+
+/* Filter rows (Events page): a label, then pills. Year is one choice and
+   scrolls sideways on a phone; Category is any number of toggles, each with a
+   tick when on, so the state is not shown by colour alone. */
+.sc-filter-row {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.sc-filter-row__label {
+  font-size: var(--sc-text-small);
+  font-weight: 700;
+  color: var(--sc-ink-strong);
+}
+
+.sc-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.sc-filter-pills.is-scroll {
+  flex-wrap: nowrap;
+  margin: 0 -0.25rem;
+  padding: 0.125rem 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sc-filter-pills.is-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.sc-filter-pill {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  border: 1px solid var(--sc-border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sc-ink);
+  font-size: var(--sc-text-small);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--sc-transition-fast),
+    border-color var(--sc-transition-fast);
+}
+
+.sc-filter-pill:hover {
+  border-color: var(--sc-accent);
+  color: var(--sc-ink-strong);
+}
+
+.sc-filter-pill.is-on {
+  border-color: var(--sc-accent);
+  background: var(--sc-accent);
+  color: var(--sc-button-ink);
+}
+
+.sc-filter-pill:focus-visible {
+  outline: 2px solid var(--sc-accent);
+  outline-offset: 2px;
+}
+
+@media (min-width: 640px) {
+  .sc-filter-row {
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+  }
+
+  .sc-filter-row__label {
+    padding-top: 0.6rem;
+  }
+}
+
+/* Back to top: bottom right corner, on any page taller than two screens. */
+.sc-back-to-top {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--sc-border-strong);
+  border-radius: 999px;
+  background: var(--sc-surface);
+  color: var(--sc-ink-strong);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition:
+    border-color var(--sc-transition-fast),
+    color var(--sc-transition-fast);
+}
+
+.sc-back-to-top:hover {
+  border-color: var(--sc-accent);
+  color: var(--sc-accent);
+}
+
+.sc-back-to-top:focus-visible {
+  outline: 2px solid var(--sc-accent);
+  outline-offset: 2px;
+}
+
+@media print {
+  .sc-back-to-top {
+    display: none;
   }
 }

@@ -16,17 +16,17 @@ import { getMvpCategories } from "../../services/matchMvpService";
  */
 
 const ROSTER_A = [
-  { id: "a1", name: "Ayanda Mokoena", jersey_number: 7, gender_code: "W" },
-  { id: "a2", name: "Bianca van der Merwe", jersey_number: 12, gender_code: "W" },
-  { id: "a3", name: "Carel Pretorius", jersey_number: 3, gender_code: "M" },
-  { id: "a4", name: "Daniel Nkosi", jersey_number: 21, gender_code: "M" },
-  { id: "a5", name: "Esmé Ferreira-Le Roux", jersey_number: null, gender_code: null },
+  { id: "a1", name: "Jane Doe", jersey_number: 7, gender_code: "F" },
+  { id: "a2", name: "Mary Major", jersey_number: 12, gender_code: "F" },
+  { id: "a3", name: "John Doe", jersey_number: 3, gender_code: "M" },
+  { id: "a4", name: "Joe Bloggs", jersey_number: 21, gender_code: "M" },
+  { id: "a5", name: "Jané Doe-Roe", jersey_number: null, gender_code: null },
 ];
 const ROSTER_B = [
-  { id: "b1", name: "Fatima Adams", jersey_number: 4, gender_code: "W" },
-  { id: "b2", name: "Gerhard Botha", jersey_number: 9, gender_code: "M" },
-  { id: "b3", name: "Hlengiwe Dlamini", jersey_number: 88, gender_code: "W" },
-  { id: "b4", name: "Ivan Smit", jersey_number: 15, gender_code: "M" },
+  { id: "b1", name: "Jane Smith", jersey_number: 4, gender_code: "F" },
+  { id: "b2", name: "John Smith", jersey_number: 9, gender_code: "M" },
+  { id: "b3", name: "Jane Roe", jersey_number: 88, gender_code: "F" },
+  { id: "b4", name: "Richard Roe", jersey_number: 15, gender_code: "M" },
 ];
 
 const SCENARIOS = [

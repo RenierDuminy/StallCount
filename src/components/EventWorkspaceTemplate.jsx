@@ -587,7 +587,7 @@ export default function EventWorkspaceTemplate({
   return (
     <div className="pb-16 text-ink">
       <SectionShell as="main" className="w-full max-w-none space-y-4 py-4 sm:py-5">
-        <Card className="min-w-0 space-y-3 border border-white/70 p-3 sm:p-4">
+        <Card className="min-w-0 space-y-3 border border-white/70 p-3 shadow-none! sm:p-4">
           <SectionHeader title={eventTitle} />
           {/* The event's sections as links, not buttons: lime, underlined, with
               an arrow, so they read as clickable without the bulk of buttons.
@@ -628,7 +628,7 @@ export default function EventWorkspaceTemplate({
           /> : null}
 
         {ruleDocuments.length ? (
-        <Card className="min-w-0 space-y-3 border border-white/70 p-3 sm:p-4">
+        <Card className="min-w-0 space-y-3 border border-white/70 p-3 shadow-none! sm:p-4">
           <SectionHeader title="Rules" />
           <div className="grid gap-3 sm:grid-cols-2">
             {ruleDocuments.map((document) => (
@@ -653,7 +653,7 @@ export default function EventWorkspaceTemplate({
         </Card>
         ) : null}
 
-        <Card className="min-w-0 space-y-3 border border-white/70 p-3 sm:p-4">
+        <section className="sc-rule-section space-y-3 border-t-0! pt-0!" aria-label="Team standings">
           <SectionHeader
             title="Team standings"
           />
@@ -727,9 +727,9 @@ export default function EventWorkspaceTemplate({
           )}
           </div>
           ) : null}
-        </Card>
+        </section>
 
-        <Card className="min-w-0 space-y-2 border border-white/70 p-3 sm:p-4">
+        <Card className="min-w-0 space-y-2 border border-white/70 p-3 shadow-none! sm:p-4">
           <button
             type="button"
             className="flex w-full items-center justify-between gap-3 text-left"
@@ -979,14 +979,11 @@ export default function EventWorkspaceTemplate({
             description="Seeds, rounds, and placements. Fixtures fill in as each round is decided."
           />
           {playoffBrackets.length > 1 ? (
-            <div className="space-y-3 sm:space-y-6">
+            <div className="space-y-8">
               {playoffBrackets.map((bracket) => (
-                <div
-                  key={bracket.id}
-                  className="space-y-2 rounded-2xl border border-[var(--sc-border-strong)] bg-[var(--sc-surface)]/40 p-2 sm:space-y-3 sm:p-4"
-                >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-[var(--sc-border-strong)] pb-1.5 sm:pb-2">
-                    <h3 className="text-sm font-semibold text-[var(--sc-ink)] sm:text-lg">
+                <div key={bracket.id} className="min-w-0 space-y-3">
+                  <div className="border-t-2 border-white/75 pt-2.5">
+                    <h3 className="text-xl font-extrabold tracking-tight text-ink">
                       {bracket.name || "Bracket"}
                     </h3>
                   </div>

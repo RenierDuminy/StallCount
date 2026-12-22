@@ -19,7 +19,7 @@ function normalisePlayerName(name) {
  * comma must be pasted tab-separated.
  *
  *   team    name          gender  birthday    jersey  role
- *   Sharks  Jane Mokoena  W       1999-04-12  7       captain
+ *   Sharks  Jane Doe  W       1999-04-12  7       captain
  *
  * Any error blocks the whole import; nothing is written until every row passes.
  */
@@ -27,14 +27,13 @@ function normalisePlayerName(name) {
 export const BULK_ROSTER_COLUMNS = [
   { key: "team", required: true, help: "Team name or short name, exactly as in this event" },
   { key: "name", required: true, help: "First and last name" },
-  { key: "gender", required: true, help: "M or W" },
-  { key: "birthday", required: true, help: "YYYY-MM-DD; player must be 18 or older" },
+  { key: "gender", required: true, help: "M or F" },
+  { key: "birthday", required: true, help: "YYYY-MM-DD" },
   { key: "jersey", required: false, help: "Whole number 0–99, or blank" },
   { key: "role", required: false, help: "captain, spirit, or blank" },
 ];
 
 export const BULK_ROSTER_MAX_ROWS = 500;
-const MIN_AGE_YEARS = 18;
 const COLUMN_KEYS = new Set(BULK_ROSTER_COLUMNS.map((column) => column.key));
 
 const key = (value) => String(value ?? "").trim().toLowerCase();
@@ -46,8 +45,7 @@ function parseBirthday(value, today) {
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
     return { error: `${value} is not a real date.` };
   }
-  const adult = new Date(Date.UTC(y + MIN_AGE_YEARS, m - 1, d));
-  if (adult > today) return { error: `Player must be ${MIN_AGE_YEARS} or older.` };
+  if (date > today) return { error: `${value} is in the future.` };
   if (y < today.getUTCFullYear() - 100) return { error: `${value} is more than 100 years ago.` };
   return { value };
 }
@@ -123,8 +121,10 @@ export function parseBulkRosterText(text, { teams = [], today = new Date() } = {
     else if (name.split(" ").length < 2) rowErrors.push("Name needs a first and last name.");
     else if (!/\p{L}/u.test(name) || /[0-9@]/.test(name)) rowErrors.push(`"${name}" does not look like a name.`);
 
-    const gender = String(value.gender || "").toUpperCase();
-    if (gender !== "M" && gender !== "W") rowErrors.push("Gender must be M or W.");
+    const rawGender = String(value.gender || "").toUpperCase();
+    // The old code W is still read as F, so lists written before the change work.
+    const gender = rawGender === "W" ? "F" : rawGender;
+    if (gender !== "M" && gender !== "F") rowErrors.push("Gender must be M or F.");
 
     const birthday = parseBirthday(value.birthday || "", today);
     if (birthday.error) rowErrors.push(birthday.error);

@@ -11,6 +11,8 @@ import { formatPlayerLabel } from "../utils/playerList";
 import { MatchMediaButton } from "../components/MatchMediaButton";
 import { getMatchMediaDetails } from "../utils/matchMedia";
 import { supabase } from "../services/supabaseClient";
+import { Select } from "../components/ui/primitives";
+import { selectAllRowsForIds } from "../services/fetchAllRows";
 import {
   CLOSED_STATUSES,
   MATCH_STATUS,
@@ -166,26 +168,18 @@ function MatchHeadline({ match, event, media, lastUpdatedAt }) {
   const scoreB = Number.isFinite(match.score_b) ? match.score_b : 0;
   const eventName = event?.name || match.event?.name || null;
   const nameClass =
-    "min-w-0 break-words text-lead font-semibold leading-tight text-ink [hyphens:auto] line-clamp-2 sm:text-title";
+    "min-w-0 break-words text-title font-semibold leading-tight text-ink [hyphens:auto] line-clamp-2 sm:text-h2";
 
   return (
-    <section className="sc-card-base mt-3 px-2 py-3 text-center sm:mt-6 sm:px-6 sm:py-4" aria-label="Match">
-      <div className="mx-auto max-w-2xl space-y-1.5">
-        {eventName ? (
-          <p className="text-small text-ink">
-            {event ? (
-              <Link to={getEventPagePath(event)} className="sc-theme-link">
-                {eventName}
-              </Link>
-            ) : (
-              eventName
-            )}
-          </p>
-        ) : null}
+    <section
+      className="sc-card-base mt-2 shadow-none! px-3 py-6 text-center sm:mt-3 sm:px-8 sm:py-8"
+      aria-label="Match"
+    >
+      <div className="mx-auto max-w-3xl space-y-3">
         <h1 className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-6">
           <span className={`${nameClass} text-right`}>{match.team_a?.name || "TBC"}</span>
           {showScore ? (
-            <span className="whitespace-nowrap text-stat-md font-bold tabular-nums text-ink sm:text-stat">
+            <span className="whitespace-nowrap text-stat font-bold tabular-nums text-ink">
               {scoreA}
               <span className="px-1 sm:px-1.5" aria-label="to">
                 –
@@ -197,6 +191,21 @@ function MatchHeadline({ match, event, media, lastUpdatedAt }) {
           )}
           <span className={`${nameClass} text-left`}>{match.team_b?.name || "TBC"}</span>
         </h1>
+        {eventName || match.start_time ? (
+          <p className="text-small text-ink">
+            {eventName ? (
+              event ? (
+                <Link to={getEventPagePath(event)} className="sc-theme-link">
+                  {eventName}
+                </Link>
+              ) : (
+                eventName
+              )
+            ) : null}
+            {eventName && match.start_time ? " · " : null}
+            {match.start_time ? formatFullDate(match.start_time) : null}
+          </p>
+        ) : null}
         {live || media ? (
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-small text-ink">
             {live ? (
@@ -206,7 +215,7 @@ function MatchHeadline({ match, event, media, lastUpdatedAt }) {
               </span>
             ) : null}
             {media ? (
-              <MatchMediaButton media={media} className="h-14 w-14 shrink-0" iconClassName="h-[2.2rem] w-[2.2rem]" />
+              <MatchMediaButton media={media} className="h-8 w-8 shrink-0" iconClassName="h-8 w-8" />
             ) : null}
             {live && lastUpdatedAt ? <UpdatedAgo at={lastUpdatedAt} /> : null}
           </div>
@@ -242,6 +251,9 @@ export default function MatchesPage() {
   // A deep link names a match, not an event; its event is resolved below, so
   // the first-load default must not pre-empt it.
   const [linkedMatchId] = useState(() => urlMatchId);
+  // Followed from a match link: the picker starts collapsed, the match is the
+  // page. Opened from the page link, it starts expanded.
+  const [pickerOpen, setPickerOpen] = useState(() => !urlMatchId);
   const [currentEvents, setCurrentEvents] = useState([]);
   const [pastEvents, setPastEvents] = useState([]);
   const [eventView, setEventView] = useState("current");
@@ -564,7 +576,54 @@ export default function MatchesPage() {
   }, [selectedMatchId, selectedMatch?.status]);
 
   const matchMediaDetails = useMemo(() => getMatchMediaDetails(selectedMatch), [selectedMatch]);
-  const derived = useMemo(() => deriveMatchInsights(selectedMatch, matchLogs), [selectedMatch, matchLogs]);
+  // The log names players only by name. Their jersey numbers are read on their
+  // own (the shared log query is the scorekeeper's, so it is left alone) and
+  // added to the names, "John Doe #7", everywhere on the page.
+  const [jerseyById, setJerseyById] = useState(() => new Map());
+  const actorIds = useMemo(
+    () =>
+      [...new Set(matchLogs.flatMap((log) => [log.actor?.id, log.secondary_actor?.id]).filter(Boolean))].sort(),
+    [matchLogs],
+  );
+  const actorIdsKey = actorIds.join(",");
+  useEffect(() => {
+    if (!actorIds.length) return undefined;
+    let ignore = false;
+    selectAllRowsForIds(actorIds, (chunk) =>
+      supabase.from("player").select("id, jersey_number").in("id", chunk).order("id"),
+    )
+      .then(({ data }) => {
+        if (!ignore && data) setJerseyById(new Map(data.map((row) => [row.id, row.jersey_number])));
+      })
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actorIdsKey]);
+  const numberedLogs = useMemo(() => {
+    const label = (actor) =>
+      actor?.id && actor.name
+        ? { ...actor, name: formatPlayerLabel({ name: actor.name, jersey_number: jerseyById.get(actor.id) }) }
+        : actor;
+    return matchLogs.map((log) => ({
+      ...log,
+      actor: label(log.actor),
+      secondary_actor: label(log.secondary_actor),
+    }));
+  }, [matchLogs, jerseyById]);
+  const derived = useMemo(() => deriveMatchInsights(selectedMatch, numberedLogs), [selectedMatch, numberedLogs]);
+  // Player ids by the label the overview shows, so its names can link to
+  // player profiles.
+  const playerIdByLabel = useMemo(() => {
+    const map = new Map();
+    for (const log of numberedLogs) {
+      for (const actor of [log.actor, log.secondary_actor]) {
+        if (actor?.id && actor.name) map.set(actor.name, actor.id);
+      }
+    }
+    return map;
+  }, [numberedLogs]);
   const spiritReport = useMemo(
     () => buildSpiritReport(spiritScores, selectedMatch),
     [spiritScores, selectedMatch],
@@ -611,7 +670,7 @@ export default function MatchesPage() {
               ? `${searchMatch.team_a?.name || "TBC"} ${searchMatch.score_a ?? 0} – ${searchMatch.score_b ?? 0} ${searchMatch.team_b?.name || "TBC"}.`
               : `${searchMatch.team_a?.name || "TBC"} vs ${searchMatch.team_b?.name || "TBC"}.`,
             searchMatch.start_time ? `Start ${formatKickoff(searchMatch.start_time)}.` : "",
-            "Live score, point-by-point log, stats and spirit scores.",
+            "Live score, match log, stats and spirit scores.",
           ]
             .filter(Boolean)
             .join(" "),
@@ -627,21 +686,35 @@ export default function MatchesPage() {
   return (
     <div className="pb-16 text-ink">
       <header className="sc-shell matches-header-shell py-4 sm:py-6">
-        <div className="sc-card-base space-y-3 p-5 sm:p-7">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              Choose an event and a match
-            </span>
+        <div className="mx-auto max-w-3xl space-y-3">
+          <div className="flex justify-center">
+          <button
+            type="button"
+            aria-expanded={pickerOpen}
+            aria-controls="matches-picker"
+            onClick={() => setPickerOpen((open) => !open)}
+            className={`sc-filter-pill ${pickerOpen ? " is-on" : ""}`}
+          >
+            Choose an event and a match
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              className={`transition-transform ${pickerOpen ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            >
+              <path d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.117l3.71-3.886a.75.75 0 0 1 1.08 1.04l-4.24 4.44a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06z" />
+            </svg>
+          </button>
           </div>
-          <div className="grid gap-3 md:grid-cols-2 md:gap-4 md:items-start">
-            <div className="space-y-1 text-sm font-semibold text-ink">
-              <div className="flex items-center justify-between gap-3">
-                <label htmlFor="matches-event-select">Select event</label>
-                <div
-                  role="group"
-                  aria-label="Event list"
-                  className="inline-flex rounded-full border border-border bg-black/20 p-0.5 text-xs"
-                >
+          <div id="matches-picker" hidden={!pickerOpen} className="space-y-3">
+            <div className="sc-filter-row">
+              <span id="matches-event-label" className="sc-filter-row__label">
+                Event
+              </span>
+              <div className="min-w-0 space-y-2">
+                <div role="group" aria-label="Event list" className="sc-filter-pills">
                   {[
                     { key: "current", label: "Current" },
                     { key: "past", label: "Past" },
@@ -651,30 +724,20 @@ export default function MatchesPage() {
                       type="button"
                       aria-pressed={eventView === option.key}
                       onClick={() => setEventView(option.key)}
-                      className={`rounded-full px-3.5 py-1 font-semibold transition ${
-                        eventView === option.key
-                          ? "bg-accent text-[var(--sc-button-ink)] shadow-[0_4px_14px_rgba(198,255,98,0.25)]"
-                          : "text-ink hover:bg-white/10"
-                      }`}
+                      className={`sc-filter-pill${eventView === option.key ? " is-on" : ""}`}
                     >
                       {option.label}
                     </button>
                   ))}
                 </div>
-              </div>
-              <div className="sc-card-muted relative flex items-center gap-3 p-3">
-                <div className="text-ink-muted" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />
-                  </svg>
-                </div>
                 {eventsLoading ? (
-                  <p className="text-sm text-ink-muted">Loading events...</p>
+                  <p className="text-small text-ink">Loading events...</p>
                 ) : eventsError ? (
-                  <p className="text-sm text-ink-muted">{eventsError}</p>
+                  <p className="text-small text-ink">{eventsError}</p>
                 ) : (
-                  <select
+                  <Select
                     id="matches-event-select"
+                    aria-labelledby="matches-event-label"
                     value={selectedEventId}
                     onChange={(event) => {
                       const value = event.target.value;
@@ -684,9 +747,9 @@ export default function MatchesPage() {
                         navigate(MATCHES_PATH, { replace: true });
                       }
                     }}
-                    className="w-full appearance-none rounded-xl border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink shadow-inner outline-none focus:border-accent focus:ring-2 focus:ring-[var(--sc-accent)]/50"
+                    className="sm:max-w-md"
                   >
-                    <option value="" className="bg-surface text-ink">
+                    <option value="">
                       {visibleEventCount
                         ? eventView === "past"
                           ? "Pick a past event..."
@@ -697,80 +760,58 @@ export default function MatchesPage() {
                     </option>
                     {eventView === "past"
                       ? pastEvents.map((event) => (
-                          <option key={event.id} value={event.id} className="bg-surface text-ink">
+                          <option key={event.id} value={event.id}>
                             {event.name}
                           </option>
                         ))
                       : currentEventGroups.map((group) => (
-                          // The lighter optgroup fill marks the section heading; its options
-                          // reset to the surface colour so only the heading row stands out.
-                          // Solid colours only: native dropdowns render alpha unpredictably.
-                          <optgroup key={group.label} label={group.label} className="bg-surface-menu text-ink-strong">
+                          <optgroup key={group.label} label={group.label}>
                             {group.events.map((event) => (
-                              <option key={event.id} value={event.id} className="bg-surface text-ink">
+                              <option key={event.id} value={event.id}>
                                 {event.name}
                               </option>
                             ))}
                           </optgroup>
                         ))}
-                  </select>
+                  </Select>
                 )}
-                <div className="text-ink-muted" aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor">
-                    <path d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.117l3.71-3.886a.75.75 0 0 1 1.08 1.04l-4.24 4.44a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06z" />
-                  </svg>
-                </div>
               </div>
             </div>
-            <label className="space-y-1 text-sm font-semibold text-ink">
-              <span>Select match</span>
-              <div className="sc-card-muted relative flex items-center gap-3 p-3">
-                <div className="text-ink-muted" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h8m-10 4h12m-9 4h6" />
-                    <rect x="3.75" y="4.75" width="16.5" height="14.5" rx="3" />
-                  </svg>
-                </div>
-                <select
-                  value={selectedMatchId}
-                  disabled={matchLoading || !selectedEventId}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setSelectedMatchId(value);
-                    if (value) {
-                      navigate(matchPath(value), { replace: true });
-                    } else {
-                      navigate(MATCHES_PATH, { replace: true });
-                    }
-                  }}
-                  className="w-full appearance-none rounded-xl border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink shadow-inner outline-none focus:border-accent focus:ring-2 focus:ring-[var(--sc-accent)]/50 disabled:cursor-not-allowed disabled:opacity-70"
-                >
-                  <option value="" className="bg-surface text-ink">
-                    {!selectedEventId
-                      ? "Select an event first..."
-                      : matchLoading
-                        ? "Loading matches..."
-                        : matches.length
-                          ? "Select a match..."
-                          : "No matches for this event"}
+            <div className="sc-filter-row">
+              <span id="matches-match-label" className="sc-filter-row__label">
+                Match
+              </span>
+              <Select
+                aria-labelledby="matches-match-label"
+                value={selectedMatchId}
+                disabled={matchLoading || !selectedEventId}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setSelectedMatchId(value);
+                  if (value) {
+                    navigate(matchPath(value), { replace: true });
+                  } else {
+                    navigate(MATCHES_PATH, { replace: true });
+                  }
+                }}
+                className="sm:max-w-xl"
+              >
+                <option value="">
+                  {!selectedEventId
+                    ? "Select an event first..."
+                    : matchLoading
+                      ? "Loading matches..."
+                      : matches.length
+                        ? "Select a match..."
+                        : "No matches for this event"}
+                </option>
+                {matches.map((match) => (
+                  <option key={match.id} value={match.id}>
+                    {formatMatchLabel(match)}
                   </option>
-                  {matches.map((match) => (
-                    <option
-                      key={match.id}
-                      value={match.id}
-                      className="bg-surface text-ink"
-                    >
-                      {formatMatchLabel(match)}
-                    </option>
-                  ))}
-                </select>
-                <div className="text-ink-muted" aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor">
-                    <path d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.117l3.71-3.886a.75.75 0 0 1 1.08 1.04l-4.24 4.44a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06z" />
-                  </svg>
-                </div>
-              </div>
-            </label>
+                ))}
+              </Select>
+            </div>
           </div>
         </div>
         {selectedMatch && !logsError ? (
@@ -783,7 +824,7 @@ export default function MatchesPage() {
         ) : null}
       </header>
 
-      <main className="sc-shell matches-compact-shell space-y-3 py-2 sm:space-y-6 sm:py-4">
+      <main className="sc-shell matches-compact-shell space-y-6 py-2 sm:space-y-8 sm:py-4 [&>.sc-rule-section:first-child]:border-t-0! [&>.sc-rule-section:first-child]:pt-0!">
         {/* A match named in the URL is shown as soon as it loads, before its
             event is worked out, so the order of these checks matters. */}
         {logsError ? (
@@ -815,7 +856,7 @@ export default function MatchesPage() {
           </div>
         ) : !selectedMatchId ? (
           <div className="sc-card-muted space-y-4 p-5 text-center text-sm text-ink-muted">
-            <p>Choose a match to see its score, timeline and point-by-point log.</p>
+            <p>Choose a match to see its score, timeline and match log.</p>
             <MatchPickerSteps />
           </div>
         ) : matchPlaceholder ? (
@@ -832,11 +873,12 @@ export default function MatchesPage() {
               <MatchReportBody
                 match={selectedMatch}
                 derived={derived}
+                playerIdByLabel={playerIdByLabel}
                 spiritSection={
                   spiritCards.length ? (
-                  <section className="sc-card-base space-y-2 px-4 py-2 sm:px-6">
+                  <section className="sc-rule-section space-y-2">
                     <div className="flex flex-wrap items-baseline gap-2">
-                      <h2 className="text-lg font-semibold text-ink">Spirit score report</h2>
+                      <h2 className="text-xl font-extrabold tracking-tight text-ink">Spirit score report</h2>
                       <span className="text-sm text-ink-muted">
                         {spiritReport?.entries?.length
                           ? spiritReport.totalLabel
@@ -844,8 +886,8 @@ export default function MatchesPage() {
                       </span>
                     </div>
                     {/* The radar is square and scales with its card, so each card
-                        is capped at 40rem; side by side when they fit, centred. */}
-                    <div className="grid justify-center gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),40rem))]">
+                        is capped at 26rem; side by side when they fit, centred. */}
+                    <div className="grid justify-center gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),26rem))]">
                       {spiritCards.map((card) => (
                         <SpiritRadarCard
                           key={card.teamId}
@@ -859,15 +901,15 @@ export default function MatchesPage() {
                     </div>
                   </section>
                 ) : spiritLoading ? (
-                  <section className="sc-card-base space-y-2 p-4 sm:p-6">
-                    <h2 className="text-lg font-semibold text-ink">Spirit score report</h2>
+                  <section className="sc-rule-section space-y-2">
+                    <h2 className="text-xl font-extrabold tracking-tight text-ink">Spirit score report</h2>
                     <div className="sc-card-muted p-4 text-center text-sm text-ink-muted">
                       Loading spirit scores...
                     </div>
                   </section>
                 ) : spiritError ? (
-                  <section className="sc-card-base space-y-2 p-4 sm:p-6">
-                    <h2 className="text-lg font-semibold text-ink">Spirit score report</h2>
+                  <section className="sc-rule-section space-y-2">
+                    <h2 className="text-xl font-extrabold tracking-tight text-ink">Spirit score report</h2>
                     <div className="sc-card-muted p-4 text-center text-sm text-ink-muted">
                       {spiritError}
                     </div>
@@ -890,7 +932,13 @@ export default function MatchesPage() {
  * spirit scores; this page passes its spirit section in `spiritSection`.
  * Pass `derived` when it is already worked out, or `logs` to derive it here.
  */
-export function MatchReportBody({ match, logs = null, derived: derivedProp = null, spiritSection = null }) {
+export function MatchReportBody({
+  match,
+  logs = null,
+  derived: derivedProp = null,
+  spiritSection = null,
+  playerIdByLabel = null,
+}) {
   const ownDerived = useMemo(
     () => (derivedProp ? null : deriveMatchInsights(match, logs || [])),
     [derivedProp, match, logs],
@@ -900,8 +948,7 @@ export function MatchReportBody({ match, logs = null, derived: derivedProp = nul
   return (
     <>
       {derived.insights && (
-        <section className="sc-card-base space-y-3 p-4 sm:p-6">
-          <h2 className="text-lg font-semibold text-ink">Match analytics</h2>
+        <section className="sc-rule-section space-y-3" aria-label="Match analytics">
           <div className="grid gap-3 lg:grid-cols-2">
             <InsightTable title="Match insight" rows={derived.insights.match} />
             <InsightTable title="Tempo insight" rows={derived.insights.tempo} />
@@ -909,9 +956,9 @@ export function MatchReportBody({ match, logs = null, derived: derivedProp = nul
         </section>
       )}
 
-      <section className="sc-card-base space-y-2 p-4 sm:p-6">
+      <section className="sc-rule-section space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-ink">Score progression</h2>
+          <h2 className="text-xl font-extrabold tracking-tight text-ink">Score progression</h2>
           <FullscreenChartToggle
             title="Score progression"
             render={(isFullscreen) => (
@@ -929,23 +976,25 @@ export function MatchReportBody({ match, logs = null, derived: derivedProp = nul
 
       {derived.summaries && (
         <>
-          <section className="sc-card-base space-y-3 p-4 sm:p-6">
-            <h2 className="text-lg font-semibold text-ink">
+          <section className="sc-rule-section space-y-3">
+            <h2 className="text-xl font-extrabold tracking-tight text-ink">
               {`${match?.team_a?.name || "Team A"} overview`}
             </h2>
-            <TeamOverviewCard stats={derived.summaries.teamA} />
+            <TeamOverviewCard stats={derived.summaries.teamA} playerIdByLabel={playerIdByLabel} eventId={match?.event_id} />
           </section>
-          <section className="sc-card-base space-y-3 p-4 sm:p-6">
-            <h2 className="text-lg font-semibold text-ink">
+          <section className="sc-rule-section space-y-3">
+            <h2 className="text-xl font-extrabold tracking-tight text-ink">
               {`${match?.team_b?.name || "Team B"} overview`}
             </h2>
-            <TeamOverviewCard stats={derived.summaries.teamB} />
+            <TeamOverviewCard stats={derived.summaries.teamB} playerIdByLabel={playerIdByLabel} eventId={match?.event_id} />
           </section>
         </>
       )}
       {spiritSection}
-      <section className="sc-card-base space-y-3 p-4 sm:p-6">
-        <h2 className="text-lg font-semibold text-ink">Point-by-point log</h2>
+      {/* Not edge to edge on a wide screen: side margins from 1024px, wider
+          from 1280px, so the log's columns are not stretched apart. */}
+      <section className="sc-rule-section space-y-3 border-t-0! pt-0! lg:px-[6%] xl:px-[12%]">
+        <h2 className="text-xl font-extrabold tracking-tight text-ink">Match log</h2>
         <PointLogTable rows={derived.logRows} />
       </section>
     </>
@@ -974,7 +1023,7 @@ function MatchStatusPlaceholder({ match, copy, showScoreButton = false }) {
     ? buildVenueMapsUrl(match?.venue)
     : null;
   return (
-    <section className="sc-card-base space-y-2 p-6 text-center sm:p-10">
+    <section className="sc-rule-section space-y-2 text-center">
       <h2 className="text-xl font-semibold text-ink">{copy.heading}</h2>
       {copy.body ? <p className="text-sm text-ink-muted">{copy.body}</p> : null}
       <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -1004,10 +1053,10 @@ function MatchStatusPlaceholder({ match, copy, showScoreButton = false }) {
 function UnloggedMatchCard({ match }) {
   const venue = match?.venue?.name || match?.venue?.city || null;
   return (
-    <section className="sc-card-base space-y-1 p-4 sm:p-6">
-      <h2 className="text-lg font-semibold text-ink">Match log unavailable</h2>
+    <section className="sc-rule-section space-y-1">
+      <h2 className="text-xl font-extrabold tracking-tight text-ink">Match log unavailable</h2>
       <p className="text-sm text-ink-muted">
-        A point-by-point log was not recorded for this match, so only the final score is available.
+        A match log was not recorded for this match, so only the final score is available.
       </p>
       <p className="text-sm text-ink">
         {[formatKickoff(match?.start_time), venue].filter(Boolean).join(" · ")}
@@ -1696,11 +1745,127 @@ function PossessionTimeline({ timeline }) {
   );
 }
 
-function TeamOverviewCard({ stats }) {
-  const goals = stats?.goals || [];
-  const assists = stats?.assists || [];
-  const turnovers = stats?.turnovers || [];
-  const blocks = stats?.blocks || [];
+// Top connections: neighbouring rows with the same assister are collated into
+// one group, drawn as the name, one line leaving it, and a rounded branch with
+// an arrowhead to each scorer. Names wrap, so the branches are drawn from the
+// measured centre of each scorer row.
+const CONNECTOR_ROW_HEIGHT = 28;
+const CONNECTOR_WIDTH = 52;
+
+function groupConnections(connections) {
+  const groups = [];
+  connections.forEach((row, index) => {
+    const last = groups[groups.length - 1];
+    if (last && last.assist === row.assist) {
+      last.rows.push(row);
+    } else {
+      groups.push({ key: `${row.assist}-${index}`, assist: row.assist, rows: [row] });
+    }
+  });
+  return groups;
+}
+
+function ConnectionGroup({ group }) {
+  const columnRef = useRef(null);
+  // Until measured, rows are assumed to be one line high.
+  const [layout, setLayout] = useState(null);
+  useLayoutEffect(() => {
+    const column = columnRef.current;
+    if (!column || typeof ResizeObserver === "undefined") return undefined;
+    // The observer reports once on start and again whenever a name rewraps.
+    const observer = new ResizeObserver(() => {
+      const rows = Array.from(column.children);
+      setLayout({
+        height: column.offsetHeight,
+        ys: rows.map((row) => row.offsetTop + row.offsetHeight / 2),
+      });
+    });
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, [group.rows.length]);
+  const height = layout?.height ?? group.rows.length * CONNECTOR_ROW_HEIGHT;
+  const ys =
+    layout?.ys ?? group.rows.map((_, index) => CONNECTOR_ROW_HEIGHT * index + CONNECTOR_ROW_HEIGHT / 2);
+  return (
+    <div className="flex items-center">
+      {/* The name sits against the line; names on either side take what space
+          is left, so the arrows stay in the middle. */}
+      <div className="min-w-0 flex-1 break-words pr-1.5 text-right leading-tight">
+        <PlayerName label={group.assist} />
+      </div>
+      <ConnectorBranches height={height} ys={ys} />
+      <div ref={columnRef} className="relative min-w-0 flex-1">
+        {group.rows.map((row) => (
+          <div
+            key={row.scorer}
+            className="flex items-center justify-between gap-2 py-1 leading-tight"
+            style={{ minHeight: CONNECTOR_ROW_HEIGHT }}
+          >
+            <span className="min-w-0 break-words pl-1">
+              <PlayerName label={row.scorer} />
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums">{row.count}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ConnectorBranches({ height, ys }) {
+  const mid = height / 2;
+  // The line into the branch point is as long as the branches out of it.
+  const startX = 2;
+  const spineX = CONNECTOR_WIDTH / 2;
+  const tipX = CONNECTOR_WIDTH - startX;
+  const radius = 7;
+  const branches = ys.map((y) => {
+    const offset = y - mid;
+    if (Math.abs(offset) < 0.5) return { y, d: `M${spineX} ${mid} H${tipX}` };
+    const r = Math.min(radius, Math.abs(offset));
+    const dir = Math.sign(offset);
+    return {
+      y,
+      d: `M${spineX} ${mid} V${y - dir * r} Q${spineX} ${y} ${spineX + r} ${y} H${tipX}`,
+    };
+  });
+  return (
+    <svg
+      width={CONNECTOR_WIDTH}
+      height={height}
+      viewBox={`0 0 ${CONNECTOR_WIDTH} ${height}`}
+      className="shrink-0 self-center text-ink-muted"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={`M${startX} ${mid} H${spineX}`} />
+      {branches.map((branch, index) => (
+        <g key={index}>
+          <path d={branch.d} />
+          <path d={`M${tipX - 5} ${branch.y - 5} L${tipX} ${branch.y} L${tipX - 5} ${branch.y + 5}`} />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// "John Doe #7" with the number in a lighter shade, as on the other pages.
+function PlayerName({ label }) {
+  const match = /^(.*?)\s+(#\d+)$/.exec(label || "");
+  if (!match) return label;
+  return (
+    <>
+      {match[1]}{" "}
+      <span className="text-xs font-semibold text-ink-muted">{match[2]}</span>
+    </>
+  );
+}
+
+function TeamOverviewCard({ stats, playerIdByLabel = null, eventId = null }) {
   const connections = stats?.connections || [];
   const production = stats?.production;
   const summaryStats = [
@@ -1713,36 +1878,58 @@ function TeamOverviewCard({ stats }) {
   ];
   const formatStatValue = (value) => (Number.isFinite(value) ? value : value === 0 ? 0 : "--");
 
-  const renderList = (label, rows) => {
-    return (
-      <div className="py-0.5 sm:py-1">
-        <p className="mb-1 bg-accent/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-ink sm:mb-1.5">
-          {label}
-        </p>
-        {rows.length ? (
-          <table className="w-full text-left text-sm leading-tight text-ink sm:leading-normal">
-            <tbody>
-              {rows.map((row) => (
-                <tr key={`${label}-${row.player}`} className="border-t border-border text-sm">
-                  <td className="py-0.5 pr-2 sm:py-1">{row.player}</td>
-                  <td className="py-0.5 text-right font-semibold sm:py-1">{row.count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="mt-0.5 text-xs text-ink-muted sm:mt-1.5">No {label.toLowerCase()} recorded.</p>
-        )}
-      </div>
-    );
+  // One row per player, as on the team page: goals, assists, blocks and
+  // turnovers side by side, sorted by any column (total first).
+  const [sortBy, setSortBy] = useState("total");
+  const [sortDirection, setSortDirection] = useState("desc");
+  const players = useMemo(() => {
+    const byName = new Map();
+    const add = (list, key) => {
+      for (const row of list) {
+        const entry = byName.get(row.player) || { player: row.player, goals: 0, assists: 0, blocks: 0, turnovers: 0 };
+        entry[key] += row.count || 0;
+        byName.set(row.player, entry);
+      }
+    };
+    add(stats?.goals || [], "goals");
+    add(stats?.assists || [], "assists");
+    add(stats?.blocks || [], "blocks");
+    add(stats?.turnovers || [], "turnovers");
+    const callahanScorers = new Set((stats?.callahans || []).map((row) => row.player));
+    const list = [...byName.values()].map((row) => ({
+      ...row,
+      total: row.goals + row.assists,
+      callahan: callahanScorers.has(row.player),
+    }));
+    list.sort((a, b) => {
+      const diff = sortDirection === "asc" ? a[sortBy] - b[sortBy] : b[sortBy] - a[sortBy];
+      if (diff) return diff;
+      // Tied on the chosen column: goals + assists, then name.
+      if (a.total !== b.total) return b.total - a.total;
+      return a.player.localeCompare(b.player);
+    });
+    return list;
+  }, [stats, sortBy, sortDirection]);
+  const toggleSort = (column) => {
+    if (sortBy === column) {
+      setSortDirection((dir) => (dir === "desc" ? "asc" : "desc"));
+      return;
+    }
+    setSortBy(column);
+    setSortDirection("desc");
   };
+  const statHeaders = [
+    { key: "total", label: "Tot", full: "Total" },
+    { key: "goals", label: "G", full: "Goals" },
+    { key: "assists", label: "A", full: "Assists" },
+    { key: "blocks", label: "B", full: "Blocks" },
+    { key: "turnovers", label: "TO", full: "Turnovers" },
+  ];
 
   return (
-    // overflow-hidden clips the divider of whichever section starts a line
-    // (the row below is widened 1px each side), so lines only show between sections.
-    <div className="overflow-hidden">
+    <div>
       {production && (
-        <div className="mb-1.5 grid gap-1.5 text-center sm:mb-3 sm:gap-3 [grid-template-columns:repeat(auto-fit,minmax(5rem,1fr))]">
+        <div className="mb-1.5 grid grid-cols-3 gap-1.5 text-center sm:mb-3 sm:gap-3 sm:[grid-template-columns:repeat(auto-fit,minmax(5rem,1fr))]">
           {summaryStats.map((item) => (
             <div
               key={item.key}
@@ -1758,57 +1945,88 @@ function TeamOverviewCard({ stats }) {
           ))}
         </div>
       )}
-      {/* One wrapping row. Each item starts at its minimum (lists 11rem,
-          connections 19rem), so as many as possible fit per line; then they
-          grow to fill that line, capped at 8x their minimum (88rem / 152rem)
-          so a lone item on a wide screen does not stretch without limit.
-          Connections grows twice as fast: it holds two names. Sections are
-          separated by a vertical line instead of a gap: each section draws
-          both side borders at its own height and overlaps its neighbour by
-          1px, so a line is as tall as the taller of the two sections it
-          divides. The outer edges are clipped (-mx-px + overflow-hidden). */}
-      <div className="-mx-px flex flex-wrap items-start gap-y-1 sm:gap-y-3">
-        {[["Goals", goals], ["Assists", assists], ["Turnovers", turnovers], ["Blocks", blocks]].map(([label, rows]) => (
-          <div key={label} className="min-w-0 flex-[1_1_11rem] -mr-px border-x border-border px-3 sm:max-w-[88rem]">
-            {renderList(label, rows)}
-          </div>
-        ))}
-        <div className="min-w-0 flex-[2_1_19rem] -mr-px border-x border-border px-3 py-0.5 sm:max-w-[152rem] sm:py-1">
+      {/* Players and Top connections span the same width as the tiles above:
+          one under the other, side by side from 1024px. */}
+      <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-2">
+        <div className="min-w-0">
+          {players.length ? (
+            <table className="w-full text-left text-sm leading-tight text-ink sm:leading-normal">
+              <thead>
+                <tr className="bg-accent/15 text-xs font-semibold uppercase tracking-wide text-ink">
+                  <th className="py-0.5 pl-2 pr-1.5 text-center" aria-label="Rank">#</th>
+                  <th className="py-0.5 pr-2">Player</th>
+                  {statHeaders.map((col) => (
+                    <th key={col.key} className="px-1.5 py-0.5 text-center sm:px-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(col.key)}
+                        title={col.full}
+                        className="inline-flex items-center gap-px text-xs font-semibold uppercase tracking-wide text-ink"
+                      >
+                        {col.label}
+                        {sortBy === col.key ? <span>{sortDirection === "asc" ? "↑" : "↓"}</span> : null}
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {players.map((row, index) => (
+                  <tr key={row.player} className="border-t border-border text-sm [&>td]:py-1.5 sm:[&>td]:py-2">
+                    <td className="pl-2 pr-1.5 text-center text-xs text-ink-muted">{index + 1}</td>
+                    <td className="pr-2">
+                      {playerIdByLabel?.get(row.player) ? (
+                        <Link
+                          to={playerPath(playerIdByLabel.get(row.player), { eventId })}
+                          className="sc-theme-link"
+                        >
+                          <PlayerName label={row.player} />
+                        </Link>
+                      ) : (
+                        <PlayerName label={row.player} />
+                      )}
+                      {row.callahan ? (
+                        <span className="ml-1 text-gold-from" role="img" aria-label="Callahan" title="Callahan">
+                          ★
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-1.5 text-center font-semibold tabular-nums sm:px-2">{row.total}</td>
+                    <td className="px-1.5 text-center tabular-nums sm:px-2">{row.goals}</td>
+                    <td className="px-1.5 text-center tabular-nums sm:px-2">{row.assists}</td>
+                    <td className="px-1.5 text-center tabular-nums sm:px-2">{row.blocks}</td>
+                    <td className="px-1.5 text-center tabular-nums sm:px-2">{row.turnovers}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="py-1 text-xs text-ink-muted">No player stats recorded.</p>
+          )}
+          {players.some((row) => row.callahan) ? (
+            <p className="pt-1.5 text-xs text-ink">
+              <span className="text-gold-from" aria-hidden="true">★</span> Scored a Callahan.
+            </p>
+          ) : null}
+        </div>
+        <div className="min-w-0">
         <p className="bg-accent/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-ink">Top connections</p>
         {connections.length ? (
-          <table className="mt-0.5 w-full text-left text-sm leading-tight text-ink sm:mt-1.5 sm:leading-normal">
-            <thead>
-              <tr className="text-xs uppercase tracking-wide text-ink-muted">
-                <th className="py-0.5 pr-2">Assist</th>
-                <th className="py-0.5" />
-                <th className="py-0.5 pr-2">Scorer</th>
-                <th className="py-0.5 text-right">Count</th>
-              </tr>
-            </thead>
-            <tbody>
-              {connections.map((row) => (
-                <tr key={`${row.assist}-${row.scorer}`} className="border-t border-border text-sm">
-                  <td className="py-0.5 pr-2 sm:py-1">{row.assist}</td>
-                  <td className="py-0.5 text-center sm:py-1">
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="mx-auto h-4 w-4 shrink-0 text-ink-muted"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      strokeLinecap="square"
-                      strokeLinejoin="miter"
-                      aria-hidden="true"
-                    >
-                      <path d="M4 12h14M13 6l6 6-6 6" />
-                    </svg>
-                  </td>
-                  <td className="py-0.5 pr-2 sm:py-1">{row.scorer}</td>
-                  <td className="py-0.5 text-right font-semibold sm:py-1">{row.count}</td>
-                </tr>
+          <div className="mt-0.5 text-sm text-ink sm:mt-1.5">
+            <div className="flex items-center text-xs uppercase tracking-wide text-ink-muted">
+              <span className="min-w-0 flex-1 py-0.5 pr-1.5 text-right">Assist</span>
+              <span className="shrink-0" style={{ width: CONNECTOR_WIDTH }} aria-hidden="true" />
+              <span className="flex min-w-0 flex-1 justify-between gap-2 py-0.5 pl-1">
+                <span>Scorer</span>
+                <span title="Count" aria-label="Count">#</span>
+              </span>
+            </div>
+            <div className="space-y-1.5 sm:space-y-2">
+              {groupConnections(connections).map((group) => (
+                <ConnectionGroup key={group.key} group={group} />
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
         ) : (
           <p className="mt-1 text-xs text-ink-muted sm:mt-1.5">No assisted goals recorded.</p>
         )}
@@ -1925,7 +2143,7 @@ function SpiritRadarCard({ title, data, tone, mvps = [], eventId = null }) {
       : "--";
 
   return (
-    <div className="rounded-2xl bg-white px-2 py-1">
+    <div className="rounded-2xl bg-white p-0">
       <div className="mt-0">
         {data ? (
           <SpiritRadarChart values={data.values} tone={tone} title={title} totalLabel={totalLabel} />
@@ -2004,7 +2222,6 @@ function PointLogTable({ rows }) {
             <th className="px-1 py-0.5 text-center sm:px-2 sm:py-1.5">Event</th>
             <th className="px-1 py-0.5 sm:px-2 sm:py-1.5">Team</th>
             <th className="px-1 py-0.5 text-center sm:px-2 sm:py-1.5">Assist → Score</th>
-            <th className="px-1 py-0.5 text-right sm:px-2 sm:py-1.5">Gap</th>
           </tr>
         </thead>
         <tbody>
@@ -2047,7 +2264,11 @@ function PointLogTable({ rows }) {
                   : ""
               }`}
             >
-              <td className={`px-1 sm:px-2 whitespace-nowrap ${rowPaddingClass} ${rowTextClass}`}>{row.formattedTime}</td>
+              <td className={`px-1 sm:px-2 whitespace-nowrap ${rowPaddingClass} ${rowTextClass}`}>{row.formattedTime}
+                {row.gap && row.gap !== "-" && row.gap !== "0:00" ? (
+                  <div className={`font-mono text-xs ${rowTextClass}`}>(+{row.gap})</div>
+                ) : null}
+              </td>
               <td className={`px-1 sm:px-2 text-center text-base ${rowPaddingClass}`}>
                 <span aria-label={row.description || "Event"} title={row.description || "Event"}>
                   {getEventSymbol(row)}
@@ -2088,9 +2309,6 @@ function PointLogTable({ rows }) {
                   </div>
                 )}
               </td>
-              <td className={`px-1 sm:px-2 text-right font-mono text-xs sm:text-xs ${rowPaddingClass} ${rowTextClass}`}>
-                {row.gap}
-              </td>
             </tr>
             );
           })}
@@ -2110,6 +2328,7 @@ function deriveMatchInsights(match, logs) {
   const teamBShort = match.team_b?.short_name || teamBName;
   const createStats = () => ({
     goalCounts: new Map(),
+    callahanCounts: new Map(),
     assistCounts: new Map(),
     turnoverCounts: new Map(),
     blockCounts: new Map(),
@@ -2351,6 +2570,7 @@ function deriveMatchInsights(match, logs) {
       if (teamKey) {
         const stats = teamStats[teamKey];
         incrementCount(stats.goalCounts, scorerName);
+        if (code === MATCH_LOG_EVENT_CODES.CALAHAN) incrementCount(stats.callahanCounts, scorerName);
         if (assistName && assistName !== "Callahan") {
           incrementCount(stats.assistCounts, assistName);
           recordConnection(stats, assistName, scorerName);
@@ -2672,13 +2892,22 @@ function deriveMatchInsights(match, logs) {
       .map(([player, count]) => ({ player, count }))
       .sort((a, b) => b.count - a.count || a.player.localeCompare(b.player));
 
-  const mapToConnections = (map) =>
-    Array.from(map.entries())
+  // Top connections: most links first. Ties go to the assister with the most
+  // assists, which also puts their tied links side by side so the list can
+  // collate them.
+  const mapToConnections = (stats) =>
+    Array.from(stats.connectionCounts.entries())
       .map(([key, count]) => {
         const [assist, scorer] = key.split(":::");
         return { assist, scorer, count };
       })
-      .sort((a, b) => b.count - a.count || a.assist.localeCompare(b.assist));
+      .sort(
+        (a, b) =>
+          b.count - a.count ||
+          (stats.assistCounts.get(b.assist) || 0) - (stats.assistCounts.get(a.assist) || 0) ||
+          a.assist.localeCompare(b.assist) ||
+          a.scorer.localeCompare(b.scorer),
+      );
 
   const possessionTimeline = buildPossessionTimeline({
     turnovers,
@@ -2708,18 +2937,20 @@ function deriveMatchInsights(match, logs) {
   const summaries = {
     teamA: {
       goals: mapToSortedList(teamStats.teamA.goalCounts),
+      callahans: mapToSortedList(teamStats.teamA.callahanCounts),
       assists: mapToSortedList(teamStats.teamA.assistCounts),
       turnovers: mapToSortedList(teamStats.teamA.turnoverCounts),
       blocks: mapToSortedList(teamStats.teamA.blockCounts),
-      connections: mapToConnections(teamStats.teamA.connectionCounts),
+      connections: mapToConnections(teamStats.teamA),
       production: { ...teamProduction.teamA },
     },
     teamB: {
       goals: mapToSortedList(teamStats.teamB.goalCounts),
+      callahans: mapToSortedList(teamStats.teamB.callahanCounts),
       assists: mapToSortedList(teamStats.teamB.assistCounts),
       turnovers: mapToSortedList(teamStats.teamB.turnoverCounts),
       blocks: mapToSortedList(teamStats.teamB.blockCounts),
-      connections: mapToConnections(teamStats.teamB.connectionCounts),
+      connections: mapToConnections(teamStats.teamB),
       production: { ...teamProduction.teamB },
     },
   };
@@ -2978,6 +3209,15 @@ function formatShortKickoff(timestamp, { includeTime = true } = {}) {
   if (!includeTime) return day;
   const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   return `${day} ${time}`;
+}
+
+function formatFullDate(timestamp) {
+  return new Date(timestamp).toLocaleDateString([], {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 }
 
 function formatKickoff(timestamp) {

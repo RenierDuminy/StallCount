@@ -27,7 +27,6 @@ import {
 import { useCachedQuery } from "../hooks/useCachedQuery";
 import { describePublicError } from "../utils/errorMessages";
 import { useHomeLiveRefresh } from "../hooks/useHomeLiveRefresh";
-import usePersistentState from "../hooks/usePersistentState";
 import {
   hasMatchMedia,
 } from "../utils/matchMedia";
@@ -38,15 +37,17 @@ import {
   PENDING_STATUSES,
   isClosedStatus,
 } from "../constants/statusCodes";
+import { HomeByTheNumbers } from "./home/HomeByTheNumbers";
 import { HomeEventList } from "./home/HomeEventList";
+import { HomeEverythingGrid } from "./home/HomeEverythingGrid";
 import { HomeFeaturedMatch } from "./home/HomeFeaturedMatch";
 import { HomeLiveMiniCard } from "./home/HomeLiveMiniCard";
 import { buildSimulatedLiveMatches, readSimulateLiveSlug, useSimulationCycle } from "./home/homeLiveSimulation";
 import { HomeAgendaList, HomeResultList, HomeWatchList } from "./home/HomeMatchLists";
-import { HomeQuickLinks } from "./home/HomeQuickLinks";
 import { HomeRecap } from "./home/HomeRecap";
 import { HomeNotice, HomeSectionHeader, HomeSkeleton } from "./home/HomeSectionHeader";
-import { HomeWelcome } from "./home/HomeWelcome";
+import { HomeHero } from "./home/HomeHero";
+import { getEventPagePath } from "./eventWorkspaces";
 import { HomeYourTeams } from "./home/HomeYourTeams";
 import { HomeNotificationsPromo } from "./home/HomeNotificationsPromo";
 import {
@@ -104,7 +105,6 @@ const STALE_FIXTURE_MS = 12 * 60 * 60 * 1000;
 const COMPACT_HOME_QUERY = "(max-width: 640px)";
 // Matches the desktop breakpoint in theme.css (.home-columns).
 const WIDE_HOME_QUERY = "(min-width: 1024px)";
-const WELCOME_DISMISSED_KEY = "home:welcome-dismissed";
 const EMPTY_STATS = { teams: 0, players: 0, events: 0 };
 const EMPTY_LIST = [];
 
@@ -197,17 +197,13 @@ export default function HomePage() {
 
   const [renderStreaming, setRenderStreaming] = useState(false);
   const [renderFinals, setRenderFinals] = useState(false);
-  const [renderEventTimeline, setRenderEventTimeline] = useState(false);
   const [renderPersonalized, setRenderPersonalized] = useState(false);
   const isCompactHome = useMediaQuery(COMPACT_HOME_QUERY);
   const isWideHome = useMediaQuery(WIDE_HOME_QUERY);
-  const [welcomeDismissed, setWelcomeDismissed] = usePersistentState(WELCOME_DISMISSED_KEY, false);
 
   const { session, loading: authLoading } = useAuth();
   const isLoggedIn = Boolean(session?.user);
-  // Wait for the session check so a returning signed-in user doesn't see the
-  // introduction flash up and disappear.
-  const showWelcome = !authLoading && !isLoggedIn && !welcomeDismissed;
+  const firstName = getFirstName(session?.user);
   const homeLimits = useMemo(
     () => (isCompactHome ? MOBILE_HOME_LIMITS : DESKTOP_HOME_LIMITS),
     [isCompactHome],
@@ -247,15 +243,13 @@ export default function HomePage() {
     { ttlMs: 0, enabled: Boolean(simulateLiveSlug), refetchOnFocus: false },
   );
 
-  // The welcome band shows the site-wide counts, which come from the same
-  // summary as the events list — so while it is up, fetch now rather than
-  // waiting for the events section to scroll into view.
-  const loadBelowFold = renderEventTimeline || showWelcome;
+  // Read at once, not when scrolled to: the hero's status line, the Events
+  // block and By the numbers all come from this summary (edge-cached, 60 s).
   const belowFoldLimits = useMemo(() => ({ events: homeLimits.events }), [homeLimits.events]);
   const belowFoldQuery = useCachedQuery(
     getHomeBelowFoldSummaryKey(belowFoldLimits),
     ({ forceRefresh }) => getHomeBelowFoldSummary({ limits: belowFoldLimits, forceRefresh }),
-    { ttlMs: HOME_BELOW_FOLD_SUMMARY_CACHE_TTL_MS, enabled: loadBelowFold },
+    { ttlMs: HOME_BELOW_FOLD_SUMMARY_CACHE_TTL_MS },
   );
 
   const streamingLimits = useMemo(
@@ -302,13 +296,9 @@ export default function HomePage() {
     : heroQuery.error
       ? describePublicError(heroQuery.error, "the latest matches")
       : null;
-  const belowFoldFailures = belowFoldQuery.data?.failures ?? [];
+  // A count that failed shows as a dash in By the numbers, not as an error here.
   const belowFoldError =
-    belowFoldQuery.error && !belowFoldQuery.data
-      ? describePublicError(belowFoldQuery.error, "the events")
-      : belowFoldFailures.length > 0
-        ? "Some event details could not be loaded. Please refresh to try again."
-        : null;
+    belowFoldQuery.error && !belowFoldQuery.data ? describePublicError(belowFoldQuery.error, "the events") : null;
 
 
   useEffect(() => {
@@ -685,6 +675,21 @@ export default function HomePage() {
     () => filterEventsByStatusGroup(safeEvents, "upcoming").slice(0, homeLimits.timelineEvents),
     [homeLimits.timelineEvents, safeEvents],
   );
+  const pastEvents = useMemo(() => filterEventsByStatusGroup(safeEvents, "past"), [safeEvents]);
+
+  // The hero's status line: the event of the match leading "Live now", else
+  // an event on now. Nothing otherwise (no "Upcoming" pill).
+  const heroBadge = useMemo(() => {
+    const liveEvent = liveHeroMatches[0]?.event;
+    if (liveEvent?.name) {
+      const event = safeEvents.find((item) => item.id === liveEvent.id) || liveEvent;
+      return { live: true, text: `Live now · ${liveEvent.name}`, to: getEventPagePath(event) || "/events" };
+    }
+    if (activeEvents[0]) {
+      return { live: true, text: `On now · ${activeEvents[0].name}`, to: getEventPagePath(activeEvents[0]) || "/events" };
+    }
+    return null;
+  }, [activeEvents, liveHeroMatches, safeEvents]);
 
   // One "Watch" list: streams still to come first, then the latest replays.
   const watchMatches = useMemo(() => {
@@ -864,31 +869,27 @@ export default function HomePage() {
     </LazyHomeSection>
   ) : null;
 
+  // Full width, in two columns on a wide screen (see HomeEventList).
   const eventsSection = (
-    <LazyHomeSection
-      id="home-events"
-      className="home-anchor"
-      onVisible={() => setRenderEventTimeline(true)}
-      placeholderHeight={320}
-      rootMargin="520px 0px"
-    >
-      {renderEventTimeline && (
-        <section className="home-section" aria-labelledby="home-events-title">
-          <HomeSectionHeader
-            id="home-events-title"
-            title="Events"
-            description="Tap an event for its schedule, standings and results."
-            action={{ to: "/events", label: "All events" }}
-          />
-          {belowFoldError ? <HomeNotice tone="error">{belowFoldError}</HomeNotice> : null}
-          {belowFoldLoading && safeEvents.length === 0 ? (
-            <HomeSkeleton rows={3} />
-          ) : (
-            <HomeEventList activeEvents={activeEvents} upcomingEvents={upcomingEvents} />
-          )}
-        </section>
+    <section id="home-events" className="home-section home-anchor" aria-labelledby="home-events-title">
+      <HomeSectionHeader
+        id="home-events-title"
+        title="Events"
+        description="Tap an event for its fixtures, logs and results."
+        action={{ to: "/events", label: "All events" }}
+      />
+      {belowFoldError ? <HomeNotice tone="error">{belowFoldError}</HomeNotice> : null}
+      {belowFoldLoading && safeEvents.length === 0 ? (
+        <HomeSkeleton rows={3} />
+      ) : (
+        <HomeEventList
+          activeEvents={activeEvents}
+          upcomingEvents={upcomingEvents}
+          pastEvents={pastEvents}
+          openMatches={safeOpenMatches}
+        />
       )}
-    </LazyHomeSection>
+    </section>
   );
 
   // Signed-out counterpart of "Your notifications", placed under Events.
@@ -920,7 +921,7 @@ export default function HomePage() {
     </LazyHomeSection>
   );
 
-  const recapSection = showRecap ? <HomeRecap recap={recapQuery.data} /> : null;
+  const recapSection = showRecap ? <HomeRecap recap={recapQuery.data} compact={isCompactHome} /> : null;
 
   // Often empty, so it shows nothing until there is something to watch rather
   // than flashing a skeleton that then disappears.
@@ -935,54 +936,77 @@ export default function HomePage() {
     </LazyHomeSection>
   );
 
+  // Whether the main list column has anything in it.
+  const hasMainLists = Boolean(comingUpSection) || !showRecap;
+  const numbersSection = <HomeByTheNumbers stats={stats} loaded={!belowFoldLoading} />;
+
+  // The order follows hub-style landing pages: greeting, what is on now, the
+  // events, the totals, then the lists, and every part of the site at the foot.
   return (
     <div className="home-page text-ink">
       <div className="sc-shell home-shell">
-        {showWelcome ? (
-          <HomeWelcome
-            stats={stats}
-            statsLoaded={!belowFoldLoading}
-            onDismiss={() => setWelcomeDismissed(true)}
-            onFindEvent={handleFindEvent}
-          />
-        ) : (
-          <h1 className="sr-only">StallCount – ultimate frisbee scores and fixtures</h1>
-        )}
-        <HomeQuickLinks />
-        {/* One set of sections, two arrangements: a single stack in reading
-            order on phones and tablets, a fixed main + sidebar on desktop so
-            nothing reshuffles as lazy sections load. */}
-        {isWideHome ? (
+        <HomeHero
+          authLoading={authLoading}
+          isLoggedIn={isLoggedIn}
+          firstName={firstName}
+          badge={heroBadge}
+          onFindEvent={handleFindEvent}
+        />
+        <div className="home-column">
+          {liveSection}
+          {recapSection}
+          {isWideHome ? null : yourTeamsSection}
+          {eventsSection}
+          {numbersSection}
+        </div>
+        {/* The lists: a single stack in reading order on phones and tablets, a
+            fixed main + sidebar on desktop so nothing reshuffles as lazy
+            sections load. */}
+        {isWideHome && !hasMainLists ? (
+          // Off-season "Coming up" and the results (replaced by the recap)
+          // are both gone, so the side sections share the width evenly.
+          <div className="home-columns is-even">
+            <div className="home-column">
+              {yourTeamsSection}
+              {notificationsPromoSection}
+            </div>
+            <div className="home-column">{watchSection}</div>
+          </div>
+        ) : isWideHome ? (
           <div className="home-columns">
             <div className="home-column">
-              {liveSection}
-              {recapSection}
               {comingUpSection}
               {/* The recap's key matches replace the latest results. */}
               {showRecap ? null : resultsSection}
             </div>
-            <aside className="home-column" aria-label="Events and your teams">
+            <aside className="home-column" aria-label="Your notifications and streams">
               {yourTeamsSection}
-              {eventsSection}
               {notificationsPromoSection}
               {watchSection}
             </aside>
           </div>
         ) : (
           <div className="home-column">
-            {liveSection}
-            {recapSection}
-            {yourTeamsSection}
             {comingUpSection}
-            {eventsSection}
             {notificationsPromoSection}
             {showRecap ? null : resultsSection}
             {watchSection}
           </div>
         )}
+        <HomeEverythingGrid />
       </div>
     </div>
   );
+}
+
+// The first word of the account's name (Google sign-ins carry one), never an
+// email address; null when there is none.
+function getFirstName(user) {
+  const meta = user?.user_metadata || {};
+  const raw = (meta.full_name || meta.name || "").toString().trim();
+  if (!raw || raw.includes("@")) return null;
+  const first = raw.split(/\s+/)[0];
+  return first.length > 20 ? `${first.slice(0, 20)}…` : first;
 }
 
 function toSettled(promise) {

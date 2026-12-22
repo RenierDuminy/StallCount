@@ -1,20 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Field, SectionHeader, SectionShell, Select } from "../components/ui/primitives";
+import { Link, useSearchParams } from "react-router-dom";
+import { Field, SectionShell, Select } from "../components/ui/primitives";
 import ScrollEdgeFades from "../components/ScrollEdgeFades";
-import { getEventRosterDivisions, getEventsList } from "../services/leagueService";
+import { getEventRosterDivisions } from "../services/leagueService";
 import { getEventRosters } from "../services/playerService";
-import { EVENT_SECTIONS, getEventSectionPath } from "./eventWorkspaces";
+import { EVENT_SECTIONS } from "./eventWorkspaces";
 import { useEventSectionRoute } from "./eventRouteHooks";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
 import { playerPath, teamPath } from "../utils/links";
 import { describePublicError } from "../utils/errorMessages";
 
 export default function EventRostersPage() {
-  // `/events/<slug>/rosters`: the event comes from the slug (the picker moves
-  // to another event's URL); the division is a filter, so it stays a query
+  // `/events/<slug>/rosters`: the event comes from the slug (the division is a filter, so it stays a query
   // parameter (`?divisionId=`).
-  const navigate = useNavigate();
   const { event: routeEvent, element: routeElement } = useEventSectionRoute(EVENT_SECTIONS.ROSTERS);
   const selectedEventId = routeElement ? "" : routeEvent?.id || "";
   usePageMeta(
@@ -24,39 +22,12 @@ export default function EventRostersPage() {
   );
   const [searchParams, setSearchParams] = useSearchParams();
   const initialDivisionId = searchParams.get("divisionId") || "";
-  const [events, setEvents] = useState([]);
   const [divisions, setDivisions] = useState([]);
   const [selectedDivisionId, setSelectedDivisionId] = useState(initialDivisionId);
   const [rosters, setRosters] = useState([]);
-  const [loadingEvents, setLoadingEvents] = useState(true);
   const [loadingDivisions, setLoadingDivisions] = useState(false);
   const [loadingRosters, setLoadingRosters] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    let ignore = false;
-    async function loadEvents() {
-      setLoadingEvents(true);
-      try {
-        const list = await getEventsList(100);
-        if (!ignore) {
-          setEvents(list || []);
-        }
-      } catch (err) {
-        if (!ignore) {
-          setError(describePublicError(err, "the events"));
-        }
-      } finally {
-        if (!ignore) {
-          setLoadingEvents(false);
-        }
-      }
-    }
-    loadEvents();
-    return () => {
-      ignore = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!selectedEventId) return;
@@ -196,9 +167,6 @@ export default function EventRostersPage() {
     0,
   );
 
-  const selectedEvent =
-    events.find((evt) => evt.id === selectedEventId) ||
-    (routeEvent?.id === selectedEventId ? routeEvent : null);
   if (routeElement) return routeElement;
 
   return (
@@ -209,48 +177,9 @@ export default function EventRostersPage() {
         {/* Compact header: title and one details line, then the two pickers
             side by side from 640px. No back button: the phone's own back
             gesture or button does that. */}
-        <SectionShell as="header" className="w-full max-w-none space-y-3 py-4 sm:py-5">
-          <div className="space-y-1">
-            <h1 className="text-h2 font-semibold text-ink">
-              {selectedEvent?.name ? `${selectedEvent.name} – Rosters` : "Team rosters"}
-            </h1>
-            {selectedEvent ? (
-              <p className="text-sm text-ink-muted">
-                {[
-                  selectedEvent.location,
-                  `${selectedEvent.start_date ? new Date(selectedEvent.start_date).toLocaleDateString("en-GB") : "Start TBC"} to ${
-                    selectedEvent.end_date ? new Date(selectedEvent.end_date).toLocaleDateString("en-GB") : "End TBC"
-                  }`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            ) : null}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,14rem)] sm:items-end">
-            <Field label="Event" htmlFor="event-roster-filter">
-              <Select
-                id="event-roster-filter"
-                value={selectedEventId}
-                onChange={(event) => {
-                  const next = events.find((evt) => evt.id === event.target.value);
-                  const path = next ? getEventSectionPath(next, EVENT_SECTIONS.ROSTERS) : null;
-                  setSelectedDivisionId("");
-                  if (path) navigate(path, { replace: true });
-                }}
-                disabled={loadingEvents || events.length === 0}
-              >
-                {events.length === 0 ? (
-                  <option value="">No events available</option>
-                ) : (
-                  events.map((event) => (
-                    <option key={event.id} value={event.id}>
-                      {event.name}
-                    </option>
-                  ))
-                )}
-              </Select>
-            </Field>
+        <SectionShell as="header" className="w-full max-w-none space-y-2 py-2 sm:py-3 lg:px-6! xl:px-6!">
+          <h1 className="text-h2 font-semibold text-ink">Rosters</h1>
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)]">
             <Field label="Division" htmlFor="event-division-filter">
               <Select
                 id="event-division-filter"
@@ -271,19 +200,13 @@ export default function EventRostersPage() {
         </SectionShell>
       </div>
 
-      <SectionShell as="main" className="w-full max-w-none space-y-6 py-4 sm:py-6">
-        <section className="min-w-0 space-y-4">
-          <SectionHeader
-            className="sc-theme-rule pb-3"
-            title="Rosters"
-            description={
-              selectedEventId
-                ? `Showing ${groupedTeams.length} teams - ${visibleRosterAssignmentCount} player assignments${
-                    selectedDivision ? ` in ${selectedDivision.name}` : ""
-                  }`
-                : "Select an event to display its rosters"
-            }
-          />
+      <SectionShell as="main" className="w-full max-w-none space-y-2 py-2 sm:py-3 px-0! sm:px-0! lg:px-0! xl:px-0!">
+        <section className="min-w-0 space-y-2">
+          {selectedEventId ? (
+            <p className="px-3 text-sm text-ink-muted sm:px-6">
+              {`${groupedTeams.length} teams · ${visibleRosterAssignmentCount} players${selectedDivision ? ` in ${selectedDivision.name}` : ""}`}
+            </p>
+          ) : null}
 
           {loadingRosters ? (
             <p className="py-6 text-center text-sm text-ink-muted">
@@ -301,7 +224,7 @@ export default function EventRostersPage() {
             </p>
           ) : (
             <ScrollEdgeFades>
-              <table className="table-auto border border-border text-left text-sm text-ink">
+              <table className="w-full table-auto border-y border-border text-left text-sm text-ink">
                 <thead>
                   <tr className="bg-surface-muted text-xs font-semibold uppercase tracking-wide text-ink-muted">
                     {groupedTeams.map((team) => (
@@ -360,9 +283,7 @@ function RosterPlayerCard({ player, eventId }) {
       ? playerPath(player.playerId, { eventId })
       : playerPath(player.playerId)
     : null;
-  // The database stores "M" / "W"; shown as M / F until the gender codes move
-  // to the ultimate terms (MMP / FMP), TODO §20.
-  const genderLabel = player.gender === "W" ? "F" : player.gender || "--";
+  const genderLabel = player.gender || "--";
   const tags = [];
   if (player.isCaptain) {
     tags.push({ label: "C", title: "Captain" });

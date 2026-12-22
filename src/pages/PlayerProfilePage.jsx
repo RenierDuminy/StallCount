@@ -4,7 +4,6 @@ import { getPlayerMatchStats } from "../services/teamService";
 import { Card, Panel, SectionShell, Field, Select } from "../components/ui/primitives";
 import { matchPath } from "../utils/links";
 import { formatPlayerLabel } from "../utils/playerList";
-import { EVENT_SECTIONS, getEventSectionPath } from "./eventWorkspaces";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
 import { describePublicError } from "../utils/errorMessages";
 
@@ -152,14 +151,6 @@ export default function PlayerProfilePage() {
     }
   }, [activeEventFilter, searchParams, setSearchParams]);
 
-  const backToPlayersHref =
-    (activeEventFilter !== "all" &&
-      getEventSectionPath(
-        eventOptions.find((option) => option.id === activeEventFilter),
-        EVENT_SECTIONS.PLAYERS,
-      )) ||
-    "/players";
-
   const displayName = formatPlayerLabel({
     name: profile?.name || identity.name,
     jersey_number: profile?.jersey ?? identity.jersey,
@@ -224,9 +215,6 @@ export default function PlayerProfilePage() {
                   </Select>
                 </Field>
               ) : null}
-              <Link to={backToPlayersHref} className="sc-button is-light whitespace-nowrap text-center text-sm">
-                Back to players
-              </Link>
             </div>
           </div>
         </Card>
@@ -256,13 +244,13 @@ export default function PlayerProfilePage() {
         ) : (
           <div className="@container">
             <div className="grid gap-3 sm:gap-4">
-              <Card variant="light" className="space-y-3 p-3 shadow-md shadow-[rgba(8,25,21,0.06)] sm:p-4">
+              <section className="space-y-3">
                 <h2 className="text-lg font-semibold text-[var(--sc-surface-light-ink)]">Summary</h2>
                 {/* auto-fill: as many tiles per row as fit, so 2 on a phone,
                     one row on a wide window. */}
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2 sm:gap-3">
                   <SummaryStat
-                    label="Total"
+                    label="Total (G + A)"
                     value={profile.totalPoints}
                     helper={`${profile.totalsPerGame.toFixed(1)}/game`}
                   />
@@ -275,12 +263,9 @@ export default function PlayerProfilePage() {
                     <SummaryStat label="Callahans" value={profile.totals.callahans} tone="gold" />
                   )}
                 </div>
-                <p className="text-xs text-[var(--sc-surface-light-ink)]/60">
-                  Total is goals plus assists{showCallahans ? " plus Callahans" : ""}.
-                </p>
-              </Card>
+              </section>
 
-              <Card variant="light" className="@container min-w-0 space-y-3 p-3 shadow-md shadow-[rgba(8,25,21,0.06)] sm:p-4">
+              <section className="@container min-w-0 space-y-3 border-t-2 border-[var(--sc-surface-light-border)] pt-3">
                 <h2 className="text-lg font-semibold text-[var(--sc-surface-light-ink)]">Matches</h2>
                 <Panel variant="light" className="overflow-x-auto p-0 shadow-sm shadow-[rgba(8,25,21,0.04)]">
                   <table className="min-w-full divide-y divide-[var(--sc-surface-light-border)] text-sm text-[var(--sc-surface-light-ink)]/85">
@@ -335,7 +320,7 @@ export default function PlayerProfilePage() {
                     </tbody>
                   </table>
                 </Panel>
-              </Card>
+              </section>
             </div>
           </div>
         )}

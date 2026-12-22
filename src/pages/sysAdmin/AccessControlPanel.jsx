@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import {
   Card,
   Panel,
   SectionHeader,
-  SectionShell,
   Chip,
   Field,
   Input,
   Select,
-} from "../components/ui/primitives";
+} from "../../components/ui/primitives";
 import {
   addUserRoleAssignment,
   addEventUserRoleAssignment,
@@ -20,10 +18,10 @@ import {
   removeUserRoleAssignment,
   removeEventUserRoleAssignment,
   removeTeamUserRoleAssignment,
-} from "../services/userService";
-import { getTeamsLinkedToEvent } from "../services/teamService";
-import { isTeamScopedRole } from "../utils/roleScope";
-import usePersistentState from "../hooks/usePersistentState";
+} from "../../services/userService";
+import { getTeamsLinkedToEvent } from "../../services/teamService";
+import { isTeamScopedRole } from "../../utils/roleScope";
+import usePersistentState from "../../hooks/usePersistentState";
 
 const ADMIN_ACCESS_SEARCH_KEY = "stallcount:admin-access:search:v1";
 const ADMIN_ACCESS_ROLE_FILTER_KEY = "stallcount:admin-access:role-filter:v1";
@@ -141,7 +139,7 @@ function isAdminAssignment(assignment, adminRoleIds, adminRoleNames) {
   return normalizedName ? adminRoleNames.has(normalizedName) : false;
 }
 
-export default function AdminAccessPage() {
+export default function AccessControlPanel() {
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [events, setEvents] = useState([]);
@@ -660,41 +658,16 @@ export default function AdminAccessPage() {
   const isEmpty = !loading && filteredUsers.length === 0;
 
   return (
-    <div className="min-h-screen bg-surface text-ink">
-      <SectionShell as="header" className="py-6">
-        <Card className="space-y-4 p-6 sm:p-8">
-          <SectionHeader
-            title="Access control"
-            description="Review every profile and adjust StallCount access tiers in one dense grid."
-            action={
-              <div className="flex flex-wrap gap-3">
-                <Link to="/admin" className="sc-button">
-                  Admin hub
-                </Link>
-                <button type="button" onClick={loadData} className="sc-button" disabled={loading}>
-                  {loading ? "Refreshing..." : "Refresh data"}
-                </button>
-              </div>
-            }
-          />
-          <div className="flex flex-wrap gap-2">
-            <Chip variant="ghost" className="text-xs text-ink-muted">
-              Users: {users.length}
-            </Chip>
-            <Chip variant="ghost" className="text-xs text-ink-muted">
-              Event roles: {eventRoles.length}
-            </Chip>
-            <Chip variant="ghost" className="text-xs text-ink-muted">
-              Admin roles: {adminRoles.length}
-            </Chip>
-            <Chip variant="ghost" className="text-xs text-ink-muted">
-              Unassigned: {roleCounts.get("none") || 0}
-            </Chip>
-          </div>
-        </Card>
-      </SectionShell>
-
-      <SectionShell as="main" className="space-y-5 pb-16">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-ink-muted">
+          Every profile and its StallCount access tiers. Users: {users.length} · Event roles: {eventRoles.length} ·
+          Admin roles: {adminRoles.length} · Unassigned: {roleCounts.get("none") || 0}
+        </p>
+        <button type="button" onClick={loadData} className="sc-button" disabled={loading}>
+          {loading ? "Refreshing..." : "Refresh data"}
+        </button>
+      </div>
         {/* Reference material rather than a task: collapsed by default so it
             doesn't push the role manager below the fold. */}
         <details className="group rounded-2xl border border-border/70 bg-surface">
@@ -1241,7 +1214,6 @@ export default function AdminAccessPage() {
             </div>
           ) : null}
         </Card>
-      </SectionShell>
     </div>
   );
 }

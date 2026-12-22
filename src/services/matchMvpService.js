@@ -32,7 +32,7 @@ const CATEGORIES_BY_MODE = {
   [MVP_MODES.PER_TEAM]: [{ key: "open", label: "MVP", option: "MVP", badge: "★", gender: null }],
   [MVP_MODES.PER_TEAM_BY_GENDER]: [
     { key: "male", label: "Male MVP", option: "Male", badge: "M", gender: "M" },
-    { key: "female", label: "Female MVP", option: "Female", badge: "F", gender: "W" },
+    { key: "female", label: "Female MVP", option: "Female", badge: "F", gender: "F" },
   ],
 };
 const SPIRIT_CATEGORY = { key: "spirit", label: "Spirit MVP", option: "Spirit", badge: "S", gender: null };

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   Card,
   Chip,
@@ -7,18 +7,17 @@ import {
   Input,
   Panel,
   SectionHeader,
-  SectionShell,
   Textarea,
-} from "../components/ui/primitives";
+} from "../../components/ui/primitives";
 import {
   executeCustomScript,
   getCustomScriptBySlug,
   listCustomScripts,
   resetCustomScriptOverride,
   saveCustomScriptOverride,
-} from "../services/customScriptService";
-import { getEventLifecycle } from "../services/leagueService";
-import { isClosedStatus } from "../constants/statusCodes";
+} from "../../services/customScriptService";
+import { getEventLifecycle } from "../../services/leagueService";
+import { isClosedStatus } from "../../constants/statusCodes";
 
 const formatTimestamp = (value) => {
   if (!value) return "Never";
@@ -41,7 +40,7 @@ const formatJson = (value) => {
   }
 };
 
-export default function CustomScriptsPage() {
+export default function CustomScriptsPanel() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [scripts, setScripts] = useState(() => listCustomScripts());
   const [selectedSlug, setSelectedSlug] = useState("");
@@ -181,26 +180,11 @@ export default function CustomScriptsPage() {
   };
 
   return (
-    <div className="pb-16 text-ink">
-      <SectionShell as="header" className="py-6">
-        <Card className="space-y-4 p-6 sm:p-8">
-          <SectionHeader
-            title="Custom scripts"
-            description="Bundled JS scripts with editable local overrides and an in-app runner."
-            action={
-              <Link to="/admin" className="sc-button is-ghost">
-                Back to admin
-              </Link>
-            }
-          />
-          <Panel variant="muted" className="p-4 text-sm text-ink-muted">
-            Script edits are stored as local overrides in this browser. Running a script can still change shared event
-            data if the script writes through Supabase.
-          </Panel>
-        </Card>
-      </SectionShell>
-
-      <SectionShell as="main" className="space-y-6 py-6">
+    <div className="space-y-6">
+      <p className="text-sm text-ink-muted">
+        Bundled JS scripts with editable local overrides. Edits are stored in this browser only, but running a
+        script can still change shared event data if it writes through Supabase.
+      </p>
         <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
           <Card className="space-y-4 p-5 sm:p-6">
             <SectionHeader title="Available scripts" />
@@ -367,7 +351,6 @@ export default function CustomScriptsPage() {
             </Card>
           </div>
         </div>
-      </SectionShell>
     </div>
   );
 }

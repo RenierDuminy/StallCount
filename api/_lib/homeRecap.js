@@ -278,7 +278,15 @@ async function loadPlayerLeaders(db, matchIds) {
     entry.goals += row.goals ?? 0;
     entry.assists += row.assists ?? 0;
   });
-  return { goals: pickLeaders(totals, "goals"), assists: pickLeaders(totals, "assists") };
+  // Goals and assists together, for the compact (phone) recap.
+  totals.forEach((entry) => {
+    entry.points = entry.goals + entry.assists;
+  });
+  return {
+    goals: pickLeaders(totals, "goals"),
+    assists: pickLeaders(totals, "assists"),
+    points: pickLeaders(totals, "points"),
+  };
 }
 
 /**

@@ -16,7 +16,7 @@ const PREVIEW_POINTS_PLAYED = 18;
 const PREVIEW_LAST_POINT_SECONDS_AGO = 25;
 
 const SCORING_CODES = new Set(["score", "callahan"]);
-const EXTRA_NAMES = ["Naledi Mokoena", "pieter.botha@gmail.com", "", "Ayesha Khan"];
+const EXTRA_NAMES = ["Jane Doe", "john.smith@example.com", "", "Joe Bloggs"];
 
 // Every frame reads the same match: keep it for the browser tab, so a gallery
 // of frames (and Reload all) reads the database once.
@@ -188,7 +188,7 @@ export function createScorekeeperPreviewBackend(scenario, myId, index, { source,
     const list = [
       {
         userId: myId,
-        name: "Thandi Mokoena",
+        name: "John Doe",
         isPrimary: isPrimary(),
         isYou: true,
         joinedAt: seen,

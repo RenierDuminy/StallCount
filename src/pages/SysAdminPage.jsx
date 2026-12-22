@@ -7,6 +7,9 @@ import usePersistentState from "../hooks/usePersistentState";
 import { getEventsList } from "../services/leagueService";
 import { describeError } from "../utils/errorMessages";
 import ApiClientsPanel from "./sysAdmin/ApiClientsPanel";
+import PlayerMergePanel from "./sysAdmin/PlayerMergePanel";
+import AccessControlPanel from "./sysAdmin/AccessControlPanel";
+import CustomScriptsPanel from "./sysAdmin/CustomScriptsPanel";
 import DataBrowser from "./sysAdmin/DataBrowser";
 import DiagnosticsPanel from "./sysAdmin/DiagnosticsPanel";
 
@@ -15,6 +18,9 @@ const TABS = [
   { key: "diagnostics", label: "Diagnostics" },
   { key: "season-report", label: "Season report" },
   { key: "api-keys", label: "API keys" },
+  { key: "player-merge", label: "Player de-duplication" },
+  { key: "access", label: "Access control" },
+  { key: "scripts", label: "Custom scripts" },
 ];
 const TAB_KEYS = new Set(TABS.map((tab) => tab.key));
 
@@ -74,9 +80,6 @@ export default function SysAdminPage() {
               <Link to="/admin" className="sc-button text-sm">
                 Admin tools
               </Link>
-              <Link to="/admin/system/player-merge" className="sc-button text-sm">
-                Player de-duplication
-              </Link>
               {/* Dev server only: these pages are not in the production build. */}
               {import.meta.env.DEV ? (
                 <>
@@ -120,6 +123,9 @@ export default function SysAdminPage() {
         {tab === "diagnostics" ? <DiagnosticsPanel /> : null}
         {tab === "season-report" ? <SeasonReportTab /> : null}
         {tab === "api-keys" ? <ApiClientsPanel /> : null}
+        {tab === "player-merge" ? <PlayerMergePanel /> : null}
+        {tab === "access" ? <AccessControlPanel /> : null}
+        {tab === "scripts" ? <CustomScriptsPanel /> : null}
       </SectionShell>
     </div>
   );
