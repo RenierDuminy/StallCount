@@ -1,0 +1,12 @@
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: Using StallCount at an event, setting up a league, the public API, or running the code locally.
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Related page or endpoint (optional)

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Feature request
+    url: https://github.com/RenierDuminy/StallCount/discussions/new?category=feature-requests
+    about: Suggest an idea and discuss it with the community first.
+  - name: Bug report
+    url: https://github.com/RenierDuminy/StallCount/discussions/new?category=bug-reports
+    about: Report something that is broken.
+  - name: Question
+    url: https://github.com/RenierDuminy/StallCount/discussions/new?category=q-a
+    about: Ask how to use or set up StallCount.

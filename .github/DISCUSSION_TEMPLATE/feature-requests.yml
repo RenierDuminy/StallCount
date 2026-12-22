@@ -1,0 +1,48 @@
+title: "[Feature] "
+labels: ["feature request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an idea. Feature requests start here as a discussion so others can weigh in before anyone writes code. Once an idea is agreed, a pull request links back to this discussion.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Scorekeeper console
+        - Live scores and match pages
+        - Events, standings and playoffs
+        - Teams, players and rosters
+        - Spirit scores and MVPs
+        - Notifications
+        - Broadcast overlays
+        - Public API
+        - Admin and tournament director tools
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the situation, who runs into it (viewer, player, scorekeeper, captain, tournament director) and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should StallCount do? Sketches or screenshots welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to work on this myself
