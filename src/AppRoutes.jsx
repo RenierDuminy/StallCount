@@ -9,9 +9,9 @@ import UpdateToast from "./components/UpdateToast";
 import ErrorBoundary from "./components/ErrorBoundary";
 
 import AppLayout from "./components/AppLayout";
+import PageLoading from "./components/PageLoading";
 import {
   CAPTAIN_ACCESS_PERMISSIONS,
-  EVENT_ACCESS_PERMISSIONS,
   MEDIA_ACCESS_PERMISSIONS,
   SPIRIT_SCORES_ACCESS_ROLES,
   SCOREKEEPER_ACCESS_PERMISSIONS,
@@ -50,7 +50,6 @@ const UserPage = lazy(() => import("./pages/UserPage"));
 const ApiPage = lazy(() => import("./pages/ApiPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
-const EventAccessPage = lazy(() => import("./pages/EventAccessPage"));
 const SignupManagementPage = lazy(() => import("./pages/SignupManagementPage"));
 const SpiritScoresPage = lazy(() => import("./pages/SpiritScoresPage"));
 const TournamentDirectorPage = lazy(() => import("./pages/TournamentDirectorPage"));
@@ -75,11 +74,7 @@ const LegacyEventSectionRedirect = lazy(() =>
   import("./pages/StandardEventPage").then((mod) => ({ default: mod.LegacyEventSectionRedirect })),
 );
 
-const routeFallback = (
-  <div className="sc-shell flex min-h-[40vh] items-center justify-center text-sm text-[var(--sc-ink-muted)]">
-    Loading...
-  </div>
-);
+const routeFallback = <PageLoading className="min-h-[40vh] justify-center" />;
 
 function ScrollToTop() {
   const location = useLocation();
@@ -208,14 +203,9 @@ export default function AppRoutes() {
             }
           />
           <Route path="/admin/access" element={<SysAdminTabRedirect tab="access" />} />
-          <Route
-            path="/admin/event-access"
-            element={
-              <ProtectedRoute allowedPermissions={EVENT_ACCESS_PERMISSIONS}>
-                <Guarded name="Event access control"><EventAccessPage /></Guarded>
-              </ProtectedRoute>
-            }
-          />
+          {/* Event access control was retired 2026-12-23: Manage roles and Bulk add
+              players on the Tournament director tool replaced it. */}
+          <Route path="/admin/event-access" element={<MovedPath from="/admin/event-access" to="/admin/tournament-director" />} />
           <Route
             path="/admin/signup-management"
             element={

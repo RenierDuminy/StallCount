@@ -1,0 +1,54 @@
+/* Page loading animation: two players throwing a disc back and forth.
+   Used by PageLoading.jsx (imported there) and, for the very first load before
+   any JavaScript, copied into index.html by the inline-page-loader plugin in
+   vite.config.js, with the figure from pageLoadingFigure.svg.
+   Pure CSS: every joint is an SVG group rotating about its own (0,0); one
+   2.4 s cycle (--c). The second player is the first mirrored, half a cycle
+   behind (.q), so each catch lands when the other's throw arrives.
+   Light figures by default; light pages get dark ones. Shown after 0.75 s. */
+.sc-fig{--k:#e6efe6;--g:#a8d954;--c:2.4s;display:block;width:162px;max-width:100%;margin:0 auto;height:auto;overflow:visible;fill:none;stroke:var(--k);stroke-width:5;stroke-linecap:round}
+.sc-fig.is-dark,.bg-light-page .sc-fig,.sc-theme-light .sc-fig,.sc-surface-light .sc-fig{--k:#17241c;--g:#5e9a16}
+.sc-fig .gr{stroke-width:2;opacity:.15}
+.sc-fig ellipse{fill:var(--g);stroke:none}
+.sc-fig *{animation:var(--c) var(--d,0s) infinite ease-in-out both}
+.sc-fig .q{--d:calc(var(--c)/-2)}
+.sc-fig .h,.sc-fig .z{animation-timing-function:step-end}
+.sc-fig .x{animation-timing-function:linear}
+.sc-fig .z{opacity:0}
+.sc-fig .nu{animation-name:sc-nu}
+.sc-fig .nf{animation-name:sc-nf}
+.sc-fig .fu{animation-name:sc-fu}
+.sc-fig .ff{animation-name:sc-ff}
+.sc-fig .t{animation-name:sc-t}
+.sc-fig .ft{animation-name:sc-ft}
+.sc-fig .fs{animation-name:sc-fs}
+.sc-fig .bt{animation-name:sc-bt}
+.sc-fig .bs{animation-name:sc-bs}
+.sc-fig .b{animation-name:sc-b}
+.sc-fig .h{animation-name:sc-h}
+.sc-fig .x{animation-name:sc-x}
+.sc-fig .y{animation-name:sc-y}
+.sc-fig .z{animation-name:sc-z}
+@keyframes sc-nu{0%{transform:rotate(-80deg)}10%{transform:rotate(-20deg)}18%{transform:rotate(34deg)}27%{transform:rotate(74deg);animation-timing-function:cubic-bezier(.5,0,1,1)}29%{transform:rotate(96deg);animation-timing-function:linear}30.8%{transform:rotate(81deg);animation-timing-function:linear}32.4%{transform:rotate(9deg);animation-timing-function:linear}33.8%{transform:rotate(-42deg);animation-timing-function:linear}35%{transform:rotate(-100deg)}45%{transform:rotate(-125deg)}60%,85%{transform:rotate(-15deg)}100%{transform:rotate(-80deg)}}
+@keyframes sc-nf{0%{transform:rotate(-10deg)}10%{transform:rotate(-104deg)}18%{transform:rotate(-90deg)}27%{transform:rotate(-2deg);animation-timing-function:cubic-bezier(.5,0,1,1)}29%{transform:rotate(-88deg);animation-timing-function:linear}30.8%{transform:rotate(-130deg);animation-timing-function:linear}32.4%{transform:rotate(-127deg);animation-timing-function:linear}33.8%{transform:rotate(-94deg);animation-timing-function:linear}35%{transform:rotate(-20deg)}45%{transform:rotate(-15deg)}60%,85%{transform:rotate(-50deg)}100%{transform:rotate(-10deg)}}
+@keyframes sc-fu{0%{transform:rotate(-70deg)}18%{transform:rotate(-30deg)}27%{transform:rotate(-75deg)}35%{transform:rotate(40deg)}45%{transform:rotate(55deg)}60%,85%{transform:rotate(15deg)}100%{transform:rotate(-70deg)}}
+@keyframes sc-ff{0%{transform:rotate(-15deg)}18%{transform:rotate(-90deg)}27%{transform:rotate(-15deg)}35%{transform:rotate(15deg)}45%{transform:rotate(10deg)}60%,85%{transform:rotate(-45deg)}100%{transform:rotate(-15deg)}}
+@keyframes sc-t{0%{transform:rotate(8deg)}18%{transform:rotate(2deg)}27%{transform:rotate(-18deg);animation-timing-function:cubic-bezier(.5,0,1,1)}35%{transform:rotate(16deg)}45%{transform:rotate(13deg)}60%,85%{transform:rotate(3deg)}100%{transform:rotate(8deg)}}
+@keyframes sc-ft{0%,18%{transform:rotate(-20deg)}27%{transform:rotate(-24deg)}35%{transform:rotate(-34deg)}45%{transform:rotate(-30deg)}60%,85%,100%{transform:rotate(-20deg)}}
+@keyframes sc-fs{0%,18%{transform:rotate(30deg)}27%{transform:rotate(38deg)}35%{transform:rotate(20deg)}45%{transform:rotate(26deg)}60%,85%,100%{transform:rotate(30deg)}}
+@keyframes sc-bt{0%,18%{transform:rotate(5deg)}27%{transform:rotate(0deg)}35%{transform:rotate(24deg)}45%{transform:rotate(30deg)}60%,85%,100%{transform:rotate(5deg)}}
+@keyframes sc-bs{0%,18%{transform:rotate(15deg)}27%{transform:rotate(24deg)}35%{transform:rotate(12deg)}45%{transform:rotate(40deg)}60%,85%,100%{transform:rotate(15deg)}}
+@keyframes sc-b{0%,18%{transform:translateY(1.8px)}27%{transform:translateY(3px)}35%{transform:translateY(5.2px)}45%{transform:translateY(3.8px)}60%,85%,100%{transform:translateY(1.8px)}}
+@keyframes sc-h{0%{opacity:1}35%{opacity:0}100%{opacity:1}}
+@keyframes sc-x{0%{transform:translateX(107.6px)}35%{transform:translateX(113.9px)}50%{transform:translateX(432.4px)}85%{transform:translateX(426.1px)}100%{transform:translateX(107.6px)}}
+@keyframes sc-y{0%{transform:translateY(54.9px)}35%{transform:translateY(47.1px);animation-timing-function:ease-out}42.5%{transform:translateY(39.1px);animation-timing-function:ease-in}50%{transform:translateY(54.9px)}85%{transform:translateY(47.1px);animation-timing-function:ease-out}92.5%{transform:translateY(39.1px);animation-timing-function:ease-in}100%{transform:translateY(54.9px)}}
+@keyframes sc-z{0%{opacity:0}35%{opacity:1}50%{opacity:0}85%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.sc-fig *{animation-play-state:paused}}
+/* Hidden for the first 0.75 s (text included), so a quick load shows nothing;
+   keep in step with LOADER_SHOW_DELAY_MS in src/hooks/useMinimumLoading.js. */
+.sc-load,.sc-boot{animation:sc-in .3s .75s both}
+.sc-load.is-leaving{animation:sc-out .2s both}
+@keyframes sc-in{from{opacity:0}}
+@keyframes sc-out{to{opacity:0}}
+.sc-boot{display:flex;min-height:100vh;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;font:14px/1.5 system-ui,sans-serif;color:#9fb3a8}
+.sc-boot p{margin:0}

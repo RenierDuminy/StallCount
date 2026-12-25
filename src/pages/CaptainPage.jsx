@@ -2,13 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getTeamsLinkedToEvent } from "../services/teamService";
 import { getEventsList } from "../services/leagueService";
-import { SectionHeader, SectionShell, Field, Select } from "../components/ui/primitives";
+import { SectionHeader, SectionShell, Select } from "../components/ui/primitives";
 import usePersistentState from "../hooks/usePersistentState";
 import useAccessScope from "../hooks/useAccessScope";
 import { CAPTAIN_ACCESS_PERMISSIONS } from "../utils/accessControl";
 import { filterByScope } from "../utils/roleScope";
 import CaptainMatchesPanel from "./captain/CaptainMatchesPanel";
 import CaptainRosterPanel from "./captain/CaptainRosterPanel";
+import CaptainCrewPanel from "./captain/CaptainCrewPanel";
+import GuideLink from "../components/GuideLink";
 import { describeCaptainError } from "../services/captainService";
 import { useAuth } from "../context/AuthContext";
 
@@ -39,6 +41,7 @@ const TABS = [
   {
     key: "matches",
     label: "Matches & spirit",
+    shortLabel: "Matches",
     // Clipboard with a tick: results to sign off.
     icon: (
       <TabIcon>
@@ -51,6 +54,7 @@ const TABS = [
   {
     key: "roster",
     label: "Roster",
+    shortLabel: "Roster",
     // Group of people.
     icon: (
       <TabIcon>
@@ -58,6 +62,19 @@ const TABS = [
         <path d="M3 20a6 6 0 0 1 12 0" />
         <path d="M16 5a3 3 0 0 1 0 6" />
         <path d="M18 14a5 5 0 0 1 3 6" />
+      </TabIcon>
+    ),
+  },
+  {
+    key: "crew",
+    label: "Captains & scorekeepers",
+    shortLabel: "Crew",
+    // Person with a plus: add someone.
+    icon: (
+      <TabIcon>
+        <circle cx="10" cy="8" r="3" />
+        <path d="M4 20a6 6 0 0 1 12 0" />
+        <path d="M19 8v6M16 11h6" />
       </TabIcon>
     ),
   },
@@ -83,6 +100,9 @@ export default function CaptainPage() {
   const [storedTab, setActiveTab] = usePersistentState(CAPTAIN_TAB_KEY, "matches");
   const activeTab = TAB_KEYS.has(storedTab) ? storedTab : "matches";
   const previousEventIdRef = useRef(selectedEventId);
+  // The picker folds away, as on the Matches page; open at first when no
+  // team has been chosen before.
+  const [pickerOpen, setPickerOpen] = useState(() => !selectedTeamId);
 
   useEffect(() => {
     // The list is filtered to the captain's own events below; a wide read keeps
@@ -114,6 +134,10 @@ export default function CaptainPage() {
     [eventTeams, allowedTeamIds],
   );
 
+  const selectedEventName = useMemo(
+    () => availableEvents.find((event) => String(event.id) === String(selectedEventId))?.name || "",
+    [availableEvents, selectedEventId],
+  );
   const selectedTeam = useMemo(
     () => availableTeams.find((team) => String(team.id) === String(selectedTeamId)) || null,
     [availableTeams, selectedTeamId],
@@ -141,21 +165,23 @@ export default function CaptainPage() {
     }
   }, [scopeResolved, eventTeamsLoading, availableTeams, selectedTeamId, setSelectedTeamId]);
 
-  // A captain usually has one event: pick it for them, as the team below.
+  // With nothing remembered (the choices above persist), open on the most
+  // recent event: the latest one that has started (the list is newest
+  // first), else the first listed.
   useEffect(() => {
-    if (!scopeResolved || selectedEventId) return;
-    if (availableEvents.length === 1) {
-      setSelectedEventId(String(availableEvents[0].id));
-    }
+    if (!scopeResolved || selectedEventId || availableEvents.length === 0) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const started = availableEvents.find((event) => event.start_date && event.start_date.slice(0, 10) <= today);
+    setSelectedEventId(String((started || availableEvents[0]).id));
   }, [scopeResolved, selectedEventId, availableEvents, setSelectedEventId]);
 
-  // A captain usually manages one team, so pick it for them.
+  // And on the first of the event's teams this user may manage.
   useEffect(() => {
     if (!scopeResolved || eventTeamsLoading || selectedTeamId) return;
-    if (allowedTeamIds !== null && availableTeams.length === 1) {
+    if (availableTeams.length > 0) {
       setSelectedTeamId(String(availableTeams[0].id));
     }
-  }, [scopeResolved, eventTeamsLoading, selectedTeamId, allowedTeamIds, availableTeams, setSelectedTeamId]);
+  }, [scopeResolved, eventTeamsLoading, selectedTeamId, availableTeams, setSelectedTeamId]);
 
   useEffect(() => {
     const eventChanged = previousEventIdRef.current !== selectedEventId;
@@ -209,17 +235,13 @@ export default function CaptainPage() {
         <div className="border-b border-border pb-3 sm:pb-5">
           <SectionHeader
             title="Captain portal"
-            description="Spirit scores, result confirmation and your team roster."
-            action={
-              <Link to="/admin" className="sc-button is-ghost">
-                Back to admin hub
-              </Link>
-            }
+            description="Spirit scores, result confirmation, your roster, and your team's captains and scorekeepers."
+            action={<GuideLink guide="captain" />}
           />
         </div>
       </SectionShell>
 
-      <SectionShell as="main" className="space-y-4 py-3 sm:space-y-6 sm:py-5">
+      <SectionShell as="main" className="space-y-6 py-4 sm:py-5">
         {!scopeResolved ? (
           <p className="px-1 text-sm text-ink-muted">Checking access...</p>
         ) : rolesError || roleCatalogFailed ? (
@@ -265,59 +287,91 @@ export default function CaptainPage() {
           </section>
         ) : (
           <>
-            <section className="grid gap-3 rounded-xl border border-border/80 bg-surface-muted p-3 sm:gap-4 sm:p-4 md:grid-cols-2">
-              <Field label="Event" htmlFor="captain-event">
-                <Select
-                  id="captain-event"
-                  value={selectedEventId}
-                  onChange={(event) => setSelectedEventId(event.target.value)}
+            {/* The Matches page's picker: a pill that opens labelled rows. */}
+            <div className="mx-auto max-w-3xl space-y-3">
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  aria-expanded={pickerOpen}
+                  aria-controls="captain-picker"
+                  onClick={() => setPickerOpen((open) => !open)}
+                  className={`sc-filter-pill ${pickerOpen ? " is-on" : ""}`}
                 >
-                  <option value="">
-                    {availableEvents.length === 0 ? "No events available" : "Choose an event"}
-                  </option>
-                  {availableEvents.map((eventItem) => (
-                    <option key={eventItem.id} value={eventItem.id}>
-                      {eventItem.name}
+                  {selectedTeam && selectedEventName
+                    ? `${selectedTeam.name} · ${selectedEventName}`
+                    : "Choose an event and a team"}
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    className={`transition-transform ${pickerOpen ? "rotate-180" : ""}`}
+                    aria-hidden="true"
+                  >
+                    <path d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.117l3.71-3.886a.75.75 0 0 1 1.08 1.04l-4.24 4.44a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06z" />
+                  </svg>
+                </button>
+              </div>
+              <div id="captain-picker" hidden={!pickerOpen} className="space-y-3">
+                <div className="sc-filter-row">
+                  <span id="captain-event-label" className="sc-filter-row__label">
+                    Event
+                  </span>
+                  <Select
+                    id="captain-event"
+                    aria-labelledby="captain-event-label"
+                    value={selectedEventId}
+                    onChange={(event) => setSelectedEventId(event.target.value)}
+                    className="sm:max-w-md"
+                  >
+                    <option value="">
+                      {availableEvents.length === 0 ? "No events available" : "Choose an event"}
                     </option>
-                  ))}
-                </Select>
-              </Field>
-
-              <Field label="Team" htmlFor="captain-team">
-                <Select
-                  id="captain-team"
-                  value={selectedTeamId}
-                  onChange={(event) => setSelectedTeamId(event.target.value)}
-                  disabled={!selectedEventId || eventTeamsLoading}
-                >
-                  <option value="">
-                    {!selectedEventId
-                      ? "Choose an event first"
-                      : eventTeamsLoading
-                        ? "Loading teams..."
-                        : availableTeams.length === 0
-                          ? "No teams available"
-                          : "Choose a team"}
-                  </option>
-                  {availableTeams.map((team) => (
-                    <option key={team.id} value={team.id}>
-                      {team.name}
+                    {availableEvents.map((eventItem) => (
+                      <option key={eventItem.id} value={eventItem.id}>
+                        {eventItem.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="sc-filter-row">
+                  <span id="captain-team-label" className="sc-filter-row__label">
+                    Team
+                  </span>
+                  <Select
+                    id="captain-team"
+                    aria-labelledby="captain-team-label"
+                    value={selectedTeamId}
+                    onChange={(event) => setSelectedTeamId(event.target.value)}
+                    disabled={!selectedEventId || eventTeamsLoading}
+                    className="sm:max-w-md"
+                  >
+                    <option value="">
+                      {!selectedEventId
+                        ? "Choose an event first"
+                        : eventTeamsLoading
+                          ? "Loading teams..."
+                          : availableTeams.length === 0
+                            ? "No teams available"
+                            : "Choose a team"}
                     </option>
-                  ))}
-                </Select>
-              </Field>
-
-              {eventTeamsError ? (
-                <div className="sc-alert is-error md:col-span-2">{eventTeamsError}</div>
-              ) : null}
-            </section>
+                    {availableTeams.map((team) => (
+                      <option key={team.id} value={team.id}>
+                        {team.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {eventTeamsError ? <div className="sc-alert is-error">{eventTeamsError}</div> : null}
+              </div>
+            </div>
 
             {/* Segmented control: the active tab is a solid lime pill, the
                 inactive one an outlined pill, so the two never look alike. */}
             <div
               role="tablist"
               aria-label="Captain tools"
-              className="grid grid-cols-2 gap-1 rounded-full border border-border-strong p-1 sm:inline-grid sm:w-auto"
+              className="grid grid-cols-3 gap-1 rounded-full border border-border-strong p-1 sm:inline-grid sm:w-auto"
             >
               {TABS.map((tab) => {
                 const active = tab.key === activeTab;
@@ -330,14 +384,13 @@ export default function CaptainPage() {
                     aria-selected={active}
                     aria-controls={`captain-panel-${tab.key}`}
                     onClick={() => setActiveTab(tab.key)}
-                    className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition ${
-                      active
-                        ? "bg-accent text-[var(--sc-button-ink)] shadow-[0_4px_14px_rgba(198,255,98,0.25)]"
-                        : "text-ink hover:bg-white/10"
+                    className={`inline-flex min-w-0 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition sm:px-4 ${
+                      active ? "bg-accent text-[var(--sc-button-ink)]" : "text-ink hover:bg-white/10"
                     }`}
                   >
                     {tab.icon}
-                    {tab.label}
+                    <span className="truncate sm:hidden">{tab.shortLabel}</span>
+                    <span className="hidden sm:inline">{tab.label}</span>
                   </button>
                 );
               })}
@@ -352,6 +405,12 @@ export default function CaptainPage() {
                 <CaptainMatchesPanel
                   selectedEventId={selectedEventId}
                   selectedTeam={selectedTeam}
+                  canManageTeam={canManageTeam}
+                />
+              ) : activeTab === "crew" ? (
+                <CaptainCrewPanel
+                  selectedEventId={selectedEventId}
+                  selectedTeamId={selectedTeamId}
                   canManageTeam={canManageTeam}
                 />
               ) : (

@@ -112,6 +112,8 @@ export function StandardStandingsTable({
   className = "",
   // The event these standings belong to: team links open on it.
   eventId = null,
+  // No border, background or striping: rows are separated by thin rules.
+  plain = false,
 }) {
   if (!rows?.length) {
     return <p className="text-sm text-ink-muted">{emptyLabel}</p>;
@@ -126,12 +128,13 @@ export function StandardStandingsTable({
   return (
     <div
       className={cx(
-        "sc-standings-table-wrap min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded border border-border bg-surface",
+        "sc-standings-table-wrap min-w-0 max-w-full overflow-x-auto overscroll-x-contain",
+        plain ? "" : "rounded border border-border bg-surface",
         className,
       )}
     >
       <table className="w-full table-fixed whitespace-nowrap text-xs">
-        <thead className="bg-surface-muted text-xs uppercase tracking-wide text-ink-muted">
+        <thead className={cx("text-xs uppercase tracking-wide text-ink-muted", plain ? "border-b border-border" : "bg-surface-muted")}>
           <tr>
             {showRank ? (
               <th className="w-8 px-0.5 py-1 text-center font-semibold">#</th>
@@ -158,7 +161,8 @@ export function StandardStandingsTable({
           {rows.map((row, index) => (
             <tr
               key={row.id}
-              style={{
+              className={plain ? "border-b border-divider last:border-b-0" : undefined}
+              style={plain ? undefined : {
                 background:
                   index % 2 === 0 ? "var(--sc-surface)" : "var(--sc-surface-muted)",
               }}

@@ -7,6 +7,8 @@ import {
   SectionShell,
   Chip,
 } from "../components/ui/primitives";
+import PageLoading from "../components/PageLoading";
+import { useMinimumLoading } from "../hooks/useMinimumLoading";
 import { useAuth } from "../context/AuthContext";
 import { roleAssignmentsIncludeAdmin } from "../utils/accessControl";
 import { createTeam, getAllTeams } from "../services/teamService";
@@ -29,6 +31,9 @@ import {
 } from "../data/bracketTemplates";
 import { parseCoordinates } from "../utils/coordinateParser";
 import { buildVenueMapsUrl } from "../utils/mapsLink";
+import WizardAiHelperDialog from "./eventSetup/WizardAiHelperDialog";
+import BracketSketchPreview from "./eventSetup/BracketSketchPreview";
+import { buildAiContext } from "./eventSetup/wizardAiImport";
 
 const STEPS = [
   { key: "event", title: "Event", description: "Baseline context" },
@@ -1163,6 +1168,7 @@ export default function EventSetupWizardPage() {
   // Visual-only: the Helper blueprint picker on the Teams & matches step
   // (Division -> Pool -> Blueprint). Not persisted — it generates matches into
   // the draft and holds no state worth restoring.
+  const [aiHelperOpen, setAiHelperOpen] = useState(false);
   const [blueprintForm, setBlueprintForm] = useState({
     divisionId: "",
     poolId: "",
@@ -1198,6 +1204,8 @@ export default function EventSetupWizardPage() {
     eventId: null,
     summary: null,
   });
+  // The save can take a while: show the page loader once it passes 0.75 s.
+  const saveLoader = useMinimumLoading(submissionState.status === "submitting");
   const [eventMode, setEventMode] = useState(() => {
     if (persistedDraft.eventMode === "edit" || persistedDraft.eventMode === "duplicate") {
       return persistedDraft.eventMode;
@@ -2550,6 +2558,11 @@ export default function EventSetupWizardPage() {
         rank: pool ? String(preset.rank || 1) : "",
       };
     };
+    setBrackets((prev) => [...prev, buildTemplateSketch(template, sketchSourceForSeed, template.label)]);
+  };
+
+  // A template as a wizard sketch, its seeds taken from sketchSourceForSeed.
+  const buildTemplateSketch = (template, sketchSourceForSeed, name) => {
     const toSketchSource = (source) =>
       source?.kind === "seed"
         ? sketchSourceForSeed(source.seed)
@@ -2570,15 +2583,64 @@ export default function EventSetupWizardPage() {
           : createEmptyBracketSource(),
       }),
     );
-    setBrackets((prev) => [
-      ...prev,
-      createEmptyBracket({
-        name: template.label,
-        type: template.bracketType,
-        templateId: template.id,
-        nodes,
-      }),
-    ]);
+    return createEmptyBracket({
+      name,
+      type: template.bracketType,
+      templateId: template.id,
+      nodes,
+    });
+  };
+
+  // AI helper: the templates it may use (the wizard offers no Swiss draw).
+  const aiPlayoffTemplates = useMemo(
+    () => listTemplates().filter((template) => template.bracketType !== "swiss"),
+    [],
+  );
+
+  // AI helper: fill the checked answer into the draft, as the blueprint does.
+  const handleApplyAiResult = (result) => {
+    const byPool = new Map();
+    result.matches.forEach((row) => {
+      if (!byPool.has(row.poolId)) byPool.set(row.poolId, []);
+      byPool.get(row.poolId).push({
+        id: createId(),
+        teamA: row.teamA.name,
+        teamAId: row.teamA.teamId,
+        teamB: row.teamB.name,
+        teamBId: row.teamB.teamId,
+        teamALabel: row.teamA.displayLabel || row.teamA.name,
+        teamBLabel: row.teamB.displayLabel || row.teamB.name,
+        start: row.start,
+        status: "scheduled",
+        venueRefId: row.venue?.id || "",
+        venueLabel: row.venue ? formatVenueOptionLabel(row.venue) : "",
+        scoreA: "",
+        scoreB: "",
+        startingTeamId: "",
+        abbaPattern: "",
+        scorekeeperId: "",
+        captainsConfirmed: false,
+      });
+    });
+    byPool.forEach((added, poolId) => {
+      upsertPoolEntity(poolId, (pool) => ({
+        ...pool,
+        matches: [...(pool.matches || []), ...added].slice().sort(compareMatchSchedule),
+      }));
+    });
+    const sketches = result.playoffs
+      .map((playoff) => {
+        const template = getTemplateById(playoff.templateId);
+        return template ? buildTemplateSketch(template, (seed) => playoff.seeds[seed], playoff.name) : null;
+      })
+      .filter(Boolean);
+    if (sketches.length) setBrackets((prev) => [...prev, ...sketches]);
+    setFormNotice({
+      type: "success",
+      message: `AI helper added ${result.matches.length} match${result.matches.length === 1 ? "" : "es"}${
+        sketches.length ? ` and ${sketches.length} playoff bracket${sketches.length === 1 ? "" : "s"} (see Playoffs)` : ""
+      }. Check them before publishing.`,
+    });
   };
 
   const handleRemoveBracket = (bracketId) => {
@@ -4723,6 +4785,31 @@ export default function EventSetupWizardPage() {
       {teamOptionsError && (
         <div className="sc-alert is-error wizard-text-xs">{teamOptionsError}</div>
       )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="wizard-text-xs text-ink-muted">
+          Have a schedule? The AI helper turns it into matches and playoffs.
+        </p>
+        <button type="button" className="sc-button" onClick={() => setAiHelperOpen(true)}>
+          AI helper
+        </button>
+      </div>
+      {aiHelperOpen ? (
+        <WizardAiHelperDialog
+          buildContext={() =>
+            buildAiContext({
+              event,
+              divisions,
+              venues: eventVenues,
+              rules,
+              templates: aiPlayoffTemplates,
+              brackets,
+            })
+          }
+          checkOptions={{ event, divisions, venues: eventVenues, templates: aiPlayoffTemplates }}
+          onApply={handleApplyAiResult}
+          onClose={() => setAiHelperOpen(false)}
+        />
+      ) : null}
       <Panel variant="muted" className="wizard-stack-md wizard-pad-md">
         <SectionHeader
           title="Helper blueprint"
@@ -5563,6 +5650,7 @@ export default function EventSetupWizardPage() {
                 </div>
               </details>
             ))}
+            <BracketSketchPreview bracket={bracket} />
           </Panel>
         ))}
         </div>
@@ -5830,10 +5918,17 @@ export default function EventSetupWizardPage() {
               single batch.
             </p>
           )}
-          {submissionState.error && (
+          {saveLoader.active && (
+            <PageLoading
+              label="Saving the event..."
+              message="Saving is taking long, maybe go practise your throws..."
+              leaving={saveLoader.leaving}
+            />
+          )}
+          {submissionState.error && !saveLoader.active && (
             <div className="sc-alert is-error">{submissionState.error}</div>
           )}
-          {submissionSucceeded && submissionState.summary && (
+          {submissionSucceeded && submissionState.summary && !saveLoader.active && (
             <div className="sc-alert is-success wizard-stack-xs">
               <p>Event created successfully.</p>
               <p className="wizard-text-xs">

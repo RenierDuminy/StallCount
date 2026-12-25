@@ -19,6 +19,9 @@
   --sc-border: rgba(207, 227, 216, 0.4);
   --sc-border-strong: rgba(207, 227, 216, 0.55);
   --sc-divider: rgba(207, 227, 216, 0.22);
+  /* PDF file icon (GuideLink): the usual red document. */
+  --sc-pdf-red: #dc2626;
+  --sc-pdf-fold: #fca5a5;
   /* The page: one flat colour, no gradient, so a card has the same contrast
      wherever it sits on screen. */
   --sc-card-tint: rgba(6, 22, 18, 0.55);
@@ -1085,9 +1088,23 @@ a:focus-visible {
   display: none;
 }
 
+/* Split screen (a desktop window at half width, 900-1023px): the page links
+   show in the bar; the account links stay behind the menu button. */
+@media (min-width: 900px) {
+  .sc-site-header__nav {
+    display: flex;
+    gap: 1rem;
+  }
+
+  .sc-site-header__actions {
+    margin-left: 0;
+  }
+}
+
 @media (min-width: 1024px) {
   .sc-site-header__nav {
     display: flex;
+    gap: 1.25rem;
   }
 
   .sc-site-header__actions {
@@ -3586,6 +3603,18 @@ textarea.sc-input {
 .wizard-page {
   padding-bottom: 4rem;
   color: var(--sc-ink);
+}
+
+/* No shading on the setup wizard (user's rule, 2026-12-23): cards, panels
+   and buttons sit flat, and buttons do not lift on hover. Keyboard focus
+   rings are left alone. */
+.wizard-page :is(.sc-card-base, .sc-card-muted, .sc-frosted, .sc-panel, .sc-panel-alt, .sc-feature-panel, .sc-surface-light),
+.wizard-page .sc-button:not(:focus-visible) {
+  box-shadow: none;
+}
+.wizard-page .sc-button,
+.wizard-page .sc-button:hover {
+  transform: none;
 }
 
 .wizard-stack-xs {

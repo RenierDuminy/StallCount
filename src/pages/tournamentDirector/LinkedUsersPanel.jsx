@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import usePersistentState from "../../hooks/usePersistentState";
 import useAccessScope from "../../hooks/useAccessScope";
 import { Card, Panel, SectionHeader, Chip } from "../../components/ui/primitives";
@@ -11,7 +10,7 @@ import {
 } from "../../utils/accessControl";
 import { TOURNAMENT_DIRECTOR_SELECTED_EVENT_KEY } from "./persistenceKeys";
 import { displayProfileName } from "../../utils/profilePrivacy";
-import BulkRoleAssignmentPanel from "./BulkRoleAssignmentPanel";
+import ManageRolesDialog from "./ManageRolesDialog";
 
 const LIGHT_INPUT_CLASS =
   "rounded-lg border border-[var(--sc-surface-light-border)] bg-white px-3 py-1.5 text-sm text-[var(--sc-surface-light-ink)] focus:border-[var(--sc-border-strong)] focus:outline-none";
@@ -92,7 +91,7 @@ export default function LinkedUsersPanel({ eventsList = [], eventsReady = true }
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [bulkAddOpen, setBulkAddOpen] = useState(false);
+  const [manageRolesOpen, setManageRolesOpen] = useState(false);
   // Every team in the event, so the Captains card can list teams with no
   // captain linked yet.
   const [eventTeams, setEventTeams] = useState([]);
@@ -321,19 +320,14 @@ export default function LinkedUsersPanel({ eventsList = [], eventsReady = true }
         <SectionHeader
           title="Event-linked crew"
           action={
-            <>
-              <button
-                type="button"
-                onClick={() => setBulkAddOpen((prev) => !prev)}
-                className="sc-button"
-                disabled={!selectedEventId}
-              >
-                {bulkAddOpen ? "Hide add users" : "+ Add users"}
-              </button>
-              <Link to="/admin/event-access" className="sc-button">
-                Manage individual access
-              </Link>
-            </>
+            <button
+              type="button"
+              onClick={() => setManageRolesOpen(true)}
+              className="sc-button"
+              disabled={!selectedEventId}
+            >
+              Manage roles
+            </button>
           }
         />
 
@@ -373,8 +367,13 @@ export default function LinkedUsersPanel({ eventsList = [], eventsReady = true }
         ) : null}
       </Card>
 
-      {bulkAddOpen ? (
-        <BulkRoleAssignmentPanel eventId={selectedEventId} onAssigned={refreshUsers} />
+      {manageRolesOpen && selectedEventId ? (
+        <ManageRolesDialog
+          eventId={selectedEventId}
+          eventName={selectedEvent?.name || ""}
+          onClose={() => setManageRolesOpen(false)}
+          onSaved={refreshUsers}
+        />
       ) : null}
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">

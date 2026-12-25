@@ -2,10 +2,10 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Card, Panel, SectionHeader, SectionShell } from "../components/ui/primitives";
+import GuideLink from "../components/GuideLink";
 import {
   ADMIN_OVERRIDE_PERMISSIONS,
   CAPTAIN_ACCESS_PERMISSIONS,
-  EVENT_ACCESS_PERMISSIONS,
   MATCH_CORRECTIONS_ACCESS_ROLES,
   MEDIA_ACCESS_PERMISSIONS,
   SCOREKEEPER_ACCESS_PERMISSIONS,
@@ -71,15 +71,6 @@ const ADMIN_MODULES = [
     accent: "border border-admin-border bg-admin-bg text-admin-ink",
     colorVar: "--sc-admin",
     gate: { permissions: SYS_ADMIN_ACCESS_PERMISSIONS },
-  },
-  {
-    label: "Event access control",
-    description:
-      "Review event-linked access and role assignments tied to specific competitions.",
-    to: "/admin/event-access",
-    accent: "border border-admin-border bg-admin-bg text-admin-ink",
-    colorVar: "--sc-admin",
-    gate: { permissions: EVENT_ACCESS_PERMISSIONS },
   },
   {
     label: "Signup management",
@@ -204,6 +195,7 @@ export default function AdminPage() {
           <SectionHeader
             title="Admin tools"
             description="Choose your workspace to access the specialised controls you need."
+            action={<GuideLink guide="manual" />}
           />
         </Card>
       </SectionShell>

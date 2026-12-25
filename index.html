@@ -11,6 +11,12 @@
     <meta name="theme-color" content="#17421f" />
     <meta name="darkreader-lock" />
     <style>html{background:#0a1916}</style>
+    <!-- Page loading animation for the first load, before any JavaScript: the
+         placeholder below and the one inside #root are filled from
+         src/components/pageLoading.css and pageLoadingFigure.svg by the
+         inline-page-loader plugin (vite.config.js). React replaces #root's
+         content when the app mounts. -->
+    <!-- page-loader:css -->
     <title>StallCount | Live Ultimate Frisbee Scoring</title>
     <meta
       name="description"
@@ -46,7 +52,7 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="sc-boot" role="status"><!-- page-loader:figure --><p>Loading is taking long, maybe go practise your throws...</p></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -8,7 +8,6 @@ import { getCurrentUser, getRoleCatalog } from "../services/userService";
 import { supabase } from "../services/supabaseClient";
 import {
   CAPTAIN_ACCESS_ROLES,
-  EVENT_ACCESS_PERMISSIONS,
   SCOREKEEPER_ACCESS_ROLES,
   TOURNAMENT_DIRECTOR_ACCESS_ROLES,
   getUserRoleSlugs,
@@ -67,15 +66,6 @@ function IconAdminTools({ className }) {
   );
 }
 
-function IconEventAccess({ className }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
-  );
-}
-
 // Decorative floral corner artwork (South African protea / gazania frill),
 // authored in Inkscape and split into its two clusters so each can be pinned to
 // its own corner. Each keeps its natural aspect ratio — it is only scaled and
@@ -86,9 +76,12 @@ function IconEventAccess({ className }) {
 const FRILL_TOP_RIGHT_SRC = "/assets/user-access-frill-top-right.svg";
 const FRILL_BOTTOM_LEFT_SRC = "/assets/user-access-frill-bottom-left.svg";
 
+// A fixed size, so the corners do not grow when the card expands, but never
+// more than half the card's width or 80% of its height, so they always stay
+// inside it (object-contain keeps their shape when the cap applies).
 function AdminFrill() {
   const common =
-    "pointer-events-none absolute h-32 w-[9.5rem] max-w-none select-none object-contain sm:h-44 sm:w-52";
+    "pointer-events-none absolute h-32 max-h-[80%] w-[9.5rem] max-w-[50%] select-none object-contain sm:h-44 sm:w-52";
   return (
     <>
       <img
@@ -146,16 +139,6 @@ const QUICK_ACCESS_TOOLS = [
     to: "/admin",
     requireElevated: true,
     Icon: IconAdminTools,
-    accent:
-      "border-2 border-admin-border bg-[rgba(192,132,252,0.22)] text-white! shadow-[0_8px_22px_rgba(192,132,252,0.14)]",
-  },
-  {
-    key: "event-access-control",
-    label: "Event access control",
-    description: "Manage event-linked access.",
-    to: "/admin/event-access",
-    permissions: EVENT_ACCESS_PERMISSIONS,
-    Icon: IconEventAccess,
     accent:
       "border-2 border-admin-border bg-[rgba(192,132,252,0.22)] text-white! shadow-[0_8px_22px_rgba(192,132,252,0.14)]",
   },

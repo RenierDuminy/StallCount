@@ -53,9 +53,8 @@ import EventFollowNotice from "./EventFollowNotice";
 // none are given. Once the event is marked completed, final standings (derived
 // from the playoff placement games) replace the per-pool division standings.
 const EMPTY_LIST = [];
-const TEAM_STANDINGS_GRID_STYLE = {
-  gridTemplateColumns: "repeat(auto-fit, minmax(14rem, 1fr))",
-};
+// One standings table: grows to share a row, but never past a readable width.
+const STANDINGS_TABLE_CLASS = "min-w-0 max-w-[26rem] flex-[1_1_17rem] space-y-1.5";
 
 const normalizeSortText = (value) =>
   (typeof value === "string" ? value.trim().toLowerCase() : "");
@@ -657,7 +656,10 @@ export default function EventWorkspaceTemplate({
           <SectionHeader
             title="Team standings"
           />
-          <div>
+          {/* The two cards sit side by side when both fit, and each table keeps
+              a readable width instead of stretching across the page. */}
+          <div className="flex flex-wrap items-start gap-3">
+          <Panel variant="muted" className="min-w-0 max-w-full flex-auto border border-white/50 p-3 sm:p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
                 Final standings
@@ -665,9 +667,9 @@ export default function EventWorkspaceTemplate({
               {finalStandings.length ? <StandardStandingsLegend /> : null}
             </div>
             {finalStandings.length ? (
-              <div className="grid items-start gap-2" style={TEAM_STANDINGS_GRID_STYLE}>
+              <div className="flex flex-wrap items-start gap-x-6 gap-y-5">
                 {finalStandings.map((division) => (
-                  <Panel key={division.id} variant="muted" className="min-w-0 space-y-1.5 border border-white/50 p-2">
+                  <div key={division.id} className={STANDINGS_TABLE_CLASS}>
                     <p className="truncate text-xs font-semibold uppercase tracking-wide text-ink" title={division.name}>
                       {division.name}
                     </p>
@@ -678,8 +680,9 @@ export default function EventWorkspaceTemplate({
                       showRank
                       showScoreDiff={division.mode !== "playoffs"}
                       eventId={eventId}
+                      plain
                     />
-                  </Panel>
+                  </div>
                 ))}
               </div>
             ) : (
@@ -687,12 +690,12 @@ export default function EventWorkspaceTemplate({
               variant="muted"
               className="border border-white/50 p-4 text-center text-sm font-semibold uppercase tracking-wide text-ink-muted"
             >
-              {emptyLabel}
+              TBC
             </Panel>
             )}
-          </div>
+          </Panel>
           {showDivisionStandings ? (
-          <div className="border-t border-white/30 pt-3">
+          <Panel variant="muted" className="min-w-0 max-w-full flex-auto border border-white/50 p-3 sm:p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1">
                 <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -711,22 +714,23 @@ export default function EventWorkspaceTemplate({
               variant="muted"
               className="border border-white/50 p-4 text-center text-sm font-semibold uppercase tracking-wide text-ink-muted"
             >
-              {isPlanning ? "In planning" : "No pools configured"}
+              TBC
             </Panel>
           ) : (
-            <div className="grid items-start gap-2" style={TEAM_STANDINGS_GRID_STYLE}>
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-5">
               {standingsByPool.map((pool) => (
-                <Panel key={pool.id} variant="muted" className="min-w-0 space-y-1.5 border border-white/50 p-2">
+                <div key={pool.id} className={STANDINGS_TABLE_CLASS}>
                   <p className="truncate text-xs font-semibold uppercase tracking-wide text-ink" title={pool.name}>
                     {pool.name}
                   </p>
-                  <StandardStandingsTable rows={pool.rows} showRank={Boolean(pool.swiss)} eventId={eventId} />
-                </Panel>
+                  <StandardStandingsTable rows={pool.rows} showRank={Boolean(pool.swiss)} eventId={eventId} plain />
+                </div>
               ))}
             </div>
           )}
-          </div>
+          </Panel>
           ) : null}
+          </div>
         </section>
 
         <Card className="min-w-0 space-y-2 border border-white/70 p-3 shadow-none! sm:p-4">

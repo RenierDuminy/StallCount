@@ -434,7 +434,7 @@ function ResultEntry({ match, info, editing, busy, onEditSpirit, onCancelSpirit,
   const sides = describeSides(info);
   const withMvps = mvp.categories.length > 0;
   return (
-    <li className="rounded-lg border border-border p-3 sm:p-4">
+    <li className="py-4 first:pt-2">
       {editing ? (
         <div className="space-y-3">
           <EntryHeader match={match}>
@@ -477,14 +477,14 @@ function ResultEntry({ match, info, editing, busy, onEditSpirit, onCancelSpirit,
  */
 function FixtureList({ items }) {
   return (
-    <ul className="space-y-2 pt-2">
+    <ul className="divide-y divide-border">
       {items.map(({ match, info }) => {
         const started = isInProgressStatus(match.status);
         return (
           <li key={match.id}>
             <Link
               to={matchPath(match.id)}
-              className="flex items-center gap-3 rounded-lg border border-border p-3 transition hover:border-border-strong hover:bg-white/5 sm:p-4"
+              className="flex items-center gap-3 py-3 transition hover:bg-white/5"
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-start justify-between gap-3">
@@ -697,7 +697,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
   }
 
   const renderResults = (items) => (
-    <ul className="space-y-3 pt-2">
+    <ul className="divide-y divide-border">
       {items.map(({ match, info }) => (
         <ResultEntry
           key={match.id}
@@ -758,15 +758,13 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
             <SummaryStat value={grouped.upcoming.length} label="Upcoming" />
           </div>
 
+          {/* From 1024px the matches to sign off and the results take the main
+              column, and the fixtures still to come sit beside them. */}
+          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:gap-8">
+          <div className="min-w-0 space-y-6">
           {grouped.action.length > 0 ? (
             <MatchSection id="action" title="Awaiting sign-off" count={grouped.action.length}>
               {renderResults(grouped.action)}
-            </MatchSection>
-          ) : null}
-
-          {grouped.upcoming.length > 0 ? (
-            <MatchSection id="upcoming" title="Upcoming & in progress" count={grouped.upcoming.length}>
-              <FixtureList items={grouped.upcoming} />
             </MatchSection>
           ) : null}
 
@@ -775,12 +773,27 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
               {renderResults(grouped.confirmed)}
             </MatchSection>
           ) : null}
+          {grouped.action.length === 0 && grouped.confirmed.length === 0 ? (
+            <p className="text-sm text-ink-muted">No results to sign off yet.</p>
+          ) : null}
+          </div>
+
+          <aside className="min-w-0 space-y-6 border-t border-border pt-6 lg:sticky lg:top-4 lg:border-t-0 lg:pt-0">
+          {grouped.upcoming.length > 0 ? (
+            <MatchSection id="upcoming" title="Upcoming & in progress" count={grouped.upcoming.length}>
+              <FixtureList items={grouped.upcoming} />
+            </MatchSection>
+          ) : (
+            <p className="text-sm text-ink-muted">No upcoming matches.</p>
+          )}
 
           {grouped.closed.length > 0 ? (
             <MatchSection id="closed" title="Cancelled & forfeited" count={grouped.closed.length}>
               <FixtureList items={grouped.closed} />
             </MatchSection>
           ) : null}
+          </aside>
+          </div>
         </>
       )}
     </div>

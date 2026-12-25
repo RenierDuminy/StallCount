@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getEventsList } from "../services/leagueService";
 import { Input, SectionHeader, SectionShell, Select } from "../components/ui/primitives";
+import PageLoading from "../components/PageLoading";
+import { useMinimumLoading } from "../hooks/useMinimumLoading";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import EventSummaryPanel from "./events/EventSummaryPanel";
 import { getEventPagePath, getEventSlug } from "./eventWorkspaces";
 import { CLOSED_STATUSES, IN_PROGRESS_STATUSES, PENDING_STATUSES } from "../constants/statusCodes";
@@ -441,10 +444,19 @@ export default function EventsPage() {
     </div>
   );
 
+  const online = useOnlineStatus(() => {
+    if (!error) return;
+    setError(null);
+    setEventsByTab((prev) => ({ ...prev, [eventStatusTab]: null }));
+  });
+  // Offline with nothing to show: the loader says so instead of an error.
+  const noConnection = !online && filteredEvents.length === 0 && Boolean(error || loading);
+  const pageLoader = useMinimumLoading(Boolean((loading || autoSkipEmptyTabs) && filteredEvents.length === 0));
+
   return (
     <div className="pb-16 text-ink">
       <SectionShell as="main" className="space-y-4 sm:space-y-6 pt-6">
-        {error && <div className="sc-alert is-error">{error}</div>}
+        {error && !noConnection && <div className="sc-alert is-error">{error}</div>}
 
         <div>
           <section className="sc-rule-section space-y-4 border-t-0! pt-0!" aria-label="Select an event">
@@ -577,8 +589,8 @@ export default function EventsPage() {
                   ))}
                 </div>
               )
-            ) : (loading || autoSkipEmptyTabs) && filteredEvents.length === 0 ? (
-              <p className="py-4 text-center text-sm text-ink-muted">Loading events...</p>
+            ) : pageLoader.active || noConnection ? (
+              <PageLoading label="Loading events..." leaving={pageLoader.leaving} />
             ) : filteredEvents.length === 0 ? (
               <p className="py-4 text-center text-sm text-ink-muted">{EMPTY_TAB_MESSAGES[eventStatusTab]}</p>
             ) : (

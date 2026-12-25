@@ -453,21 +453,15 @@ export default function MediaAdminPage() {
   };
 
   return (
-    <div className="pb-16 text-ink">
+    <div className="pb-16 text-ink [&_.sc-button]:transform-none! [&_.sc-button]:shadow-none!">
       <SectionShell as="header" className="w-full max-w-none py-4">
-        <Card className="space-y-4 overflow-hidden p-5 sm:p-6">
+        <Card className="space-y-4 overflow-hidden p-5 shadow-none! sm:p-6">
           <SectionHeader
             title="Match media control"
             action={
               <div className="flex flex-wrap gap-2">
                 <Link to="/admin/overlays" className="sc-button">
                   Open overlay system
-                </Link>
-                <Link to="/admin" className="sc-button is-ghost">
-                  Back to admin hub
-                </Link>
-                <Link to="/admin/tournament-director" className="sc-button is-ghost">
-                  Tournament director
                 </Link>
               </div>
             }
@@ -476,7 +470,7 @@ export default function MediaAdminPage() {
             {pageStats.map((item) => (
               <div
                 key={item.label}
-                className={`rounded-2xl border p-3 transition-all ${getStatCardClassName(item.tone)}`}
+                className={`rounded-2xl border p-3 ${getStatCardClassName(item.tone)}`}
               >
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-ink-muted">
                   {item.label}
@@ -490,14 +484,7 @@ export default function MediaAdminPage() {
 
       <SectionShell as="main" className="w-full max-w-none space-y-4 py-4">
         <div className="grid gap-4 xl:grid-cols-12">
-          <Card
-            as="section"
-            className={`space-y-4 p-5 xl:col-span-7 transition-all ${
-              selectedEventId
-                ? "border-media-border bg-media-bg"
-                : ""
-            }`}
-          >
+          <section className="space-y-4 xl:col-span-7">
           <SectionHeader
             title="Attach stream to an existing match"
             action={
@@ -591,10 +578,10 @@ export default function MediaAdminPage() {
               {resultMessage && <div className="sc-alert is-success">{resultMessage}</div>}
             </div>
           )}
-          </Card>
+          </section>
 
           <div className="space-y-4 xl:col-span-5">
-            <Card as="section" className="space-y-3 p-5 xl:sticky xl:top-4">
+            <section className="space-y-3 border-t border-border pt-4 xl:sticky xl:top-4 xl:border-t-0 xl:pt-0">
               <SectionHeader title="Selected match details" />
               {selectedMatch ? (
                 <div className="grid gap-2.5">
@@ -639,11 +626,11 @@ export default function MediaAdminPage() {
               ) : (
                 <p className="text-sm text-ink-muted">Select an event and match to view details.</p>
               )}
-            </Card>
+            </section>
           </div>
         </div>
 
-        <Card as="section" className="space-y-3 p-5">
+        <section className="space-y-3 border-t border-border pt-4">
           <SectionHeader
             title="Team colour reference"
             description="Primary is the dark variant: usually light text on a dark background. Secondary is the light variant: dark text on a light background. Select a team to see its colours and edit them."
@@ -802,7 +789,7 @@ export default function MediaAdminPage() {
               )}
             </>
           )}
-        </Card>
+        </section>
       </SectionShell>
     </div>
   );
@@ -977,7 +964,7 @@ function getStatCardClassName(tone) {
     case "success":
       return "border-media-border bg-media-bg";
     default:
-      return "border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(255,255,255,0.08),transparent_60%)]";
+      return "border-border/70";
   }
 }
 

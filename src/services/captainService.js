@@ -254,3 +254,61 @@ export function describeCaptainMatch(match, teamId, spiritByKey, currentUserId =
     confirmBlocker,
   };
 }
+
+/*
+ * Team crew: captains add their own extra captains and scorekeepers
+ * (docs/captain-crew.sql). Accounts are never listed: a captain pastes a full
+ * name or an email and gets found / ambiguous / not found.
+ */
+
+/** Look up one account by exact full name or email. Returns { status, userId, fullName }. */
+export async function findCrewAccount(eventId, teamId, query) {
+  const { data, error } = await supabase.rpc("captain_find_account", {
+    p_event_id: eventId,
+    p_team_id: teamId,
+    p_query: query,
+  });
+  if (error) throw fromSupabaseError(error, "Unable to check that account.");
+  const row = Array.isArray(data) ? data[0] : data;
+  return {
+    status: row?.status || "not_found",
+    userId: row?.user_id || null,
+    fullName: row?.full_name || "",
+  };
+}
+
+/** The team's captains and the scorekeepers its captains added. */
+export async function getTeamCrew(eventId, teamId) {
+  const { data, error } = await supabase.rpc("captain_list_crew", {
+    p_event_id: eventId,
+    p_team_id: teamId,
+  });
+  if (error) throw fromSupabaseError(error, "Unable to load your team's captains and scorekeepers.");
+  return (data || []).map((row) => ({
+    role: row.role,
+    userId: row.user_id,
+    fullName: row.full_name || "",
+    isSelf: Boolean(row.is_self),
+  }));
+}
+
+/** role: "captain" | "scorekeeper" */
+export async function addTeamCrew(eventId, teamId, userId, role) {
+  const { error } = await supabase.rpc("captain_add_crew", {
+    p_event_id: eventId,
+    p_team_id: teamId,
+    p_user_id: userId,
+    p_role: role,
+  });
+  if (error) throw fromSupabaseError(error, "Unable to add them.");
+}
+
+export async function removeTeamCrew(eventId, teamId, userId, role) {
+  const { error } = await supabase.rpc("captain_remove_crew", {
+    p_event_id: eventId,
+    p_team_id: teamId,
+    p_user_id: userId,
+    p_role: role,
+  });
+  if (error) throw fromSupabaseError(error, "Unable to remove them.");
+}

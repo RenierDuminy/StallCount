@@ -5,6 +5,9 @@ import { getEventRosterDivisions, getEventsList } from "../services/leagueServic
 import { getEventRosters } from "../services/playerService";
 import ScrollEdgeFades from "../components/ScrollEdgeFades";
 import { SectionShell, Field, Input, Select } from "../components/ui/primitives";
+import PageLoading from "../components/PageLoading";
+import { useMinimumLoading } from "../hooks/useMinimumLoading";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { playerPath, teamPath } from "../utils/links";
 import { EVENT_SECTIONS, getEventSectionPath } from "./eventWorkspaces";
 import { useEventSectionRoute, useLegacyEventSectionRedirect } from "./eventRouteHooks";
@@ -69,6 +72,8 @@ function PlayersPage({ eventId }) {
   const [rosterDivisions, setRosterDivisions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  // Bumped to retry the loads when the connection comes back after a failure.
+  const [reloadKey, setReloadKey] = useState(0);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("total");
   const [sortDirection, setSortDirection] = useState("desc");
@@ -98,7 +103,7 @@ function PlayersPage({ eventId }) {
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   useEffect(() => {
     let ignore = false;
@@ -140,7 +145,7 @@ function PlayersPage({ eventId }) {
     return () => {
       ignore = true;
     };
-  }, [eventFilter]);
+  }, [eventFilter, reloadKey]);
 
   const filters = useMemo(
     () => ({
@@ -397,6 +402,13 @@ function PlayersPage({ eventId }) {
             : "No statistics have been recorded yet."
           : null;
 
+  const online = useOnlineStatus(() => {
+    if (eventsError || error) setReloadKey((key) => key + 1);
+  });
+  // Offline with nothing to show: the loader says so instead of an error.
+  const noConnection = !online && sortedRows.length === 0 && Boolean(eventsError || error || loading || eventsLoading);
+  const pageLoader = useMinimumLoading(Boolean(emptyMessage && loading && eventFilter && !eventsError));
+
   return (
     <div className="min-h-screen pb-16 text-ink">
       {/* Laid out like the event's Rosters page (no cards; a header, then a
@@ -456,7 +468,7 @@ function PlayersPage({ eventId }) {
             </Field>
           </div>
           </div>
-          {error ? <div className="sc-alert is-error">{error}</div> : null}
+          {error && !noConnection ? <div className="sc-alert is-error">{error}</div> : null}
         </SectionShell>
       </div>
 
@@ -473,7 +485,9 @@ function PlayersPage({ eventId }) {
             </p>
           ) : null}
 
-          {emptyMessage ? (
+          {pageLoader.active || noConnection ? (
+            <PageLoading label="Loading player stats..." leaving={pageLoader.leaving} />
+          ) : emptyMessage ? (
             <p className="py-6 text-center text-sm text-ink-muted">{emptyMessage}</p>
           ) : (
             <ScrollEdgeFades scrollElementRef={tablePanelRef}>

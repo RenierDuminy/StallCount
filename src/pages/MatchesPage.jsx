@@ -12,6 +12,9 @@ import { MatchMediaButton } from "../components/MatchMediaButton";
 import { getMatchMediaDetails } from "../utils/matchMedia";
 import { supabase } from "../services/supabaseClient";
 import { Select } from "../components/ui/primitives";
+import PageLoading from "../components/PageLoading";
+import { useMinimumLoading } from "../hooks/useMinimumLoading";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { selectAllRowsForIds } from "../services/fetchAllRows";
 import {
   CLOSED_STATUSES,
@@ -683,6 +686,13 @@ export default function MatchesPage() {
     !logsLoading &&
     matchLogs.length === 0 &&
     hasRecordedScore(selectedMatch);
+  const online = useOnlineStatus(() => {
+    if (logsError) setMatchReloadKey((key) => key + 1);
+  });
+  // Offline and the match could not load: the loader says so instead of an error.
+  const noConnection = !online && Boolean(logsError);
+  const pageLoader = useMinimumLoading(Boolean(selectedMatchId && (logsLoading || !derived)));
+
   return (
     <div className="pb-16 text-ink">
       <header className="sc-shell matches-header-shell py-4 sm:py-6">
@@ -827,7 +837,9 @@ export default function MatchesPage() {
       <main className="sc-shell matches-compact-shell space-y-6 py-2 sm:space-y-8 sm:py-4 [&>.sc-rule-section:first-child]:border-t-0! [&>.sc-rule-section:first-child]:pt-0!">
         {/* A match named in the URL is shown as soon as it loads, before its
             event is worked out, so the order of these checks matters. */}
-        {logsError ? (
+        {noConnection ? (
+          <PageLoading label="Loading match..." />
+        ) : logsError ? (
           <div className="sc-card-muted space-y-3 p-5 text-center text-sm text-ink-muted">
             <p>{logsError}</p>
             <button
@@ -847,8 +859,8 @@ export default function MatchesPage() {
               Browse events
             </Link>
           </div>
-        ) : selectedMatchId && (logsLoading || !derived) ? (
-          <div className="sc-card-muted p-5 text-center text-sm text-ink-muted">Loading match...</div>
+        ) : pageLoader.active ? (
+          <PageLoading label="Loading match..." leaving={pageLoader.leaving} />
         ) : !selectedEventId ? (
           <div className="sc-card-muted space-y-4 p-5 text-center text-sm text-ink-muted">
             <p>Choose an event above to see its matches.</p>

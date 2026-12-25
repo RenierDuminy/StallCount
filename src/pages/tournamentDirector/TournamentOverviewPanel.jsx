@@ -10,6 +10,7 @@ import { getBracketNodeForMatch, isNodePinned, pinBracketNodeTeams } from "../..
 import { saveTournamentDirectorSpiritScores } from "../../services/spiritScoreService";
 import { SPIRIT_DIMENSIONS, SPIRIT_MAX_SCORE } from "../../utils/spirit";
 import MatchMvpEditor from "./MatchMvpEditor";
+import BulkRosterDialog from "./BulkRosterDialog";
 import { EditSection, SpiritScoreTable } from "./MatchEditSections";
 import { summariseConfirmation, summariseMedia, summariseMvps, summariseSpirit } from "./matchEditSummaries";
 import {
@@ -752,6 +753,7 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
     TOURNAMENT_DIRECTOR_ACCESS_PERMISSIONS,
   );
   const [selectedEventId, setSelectedEventId] = usePersistentState(TOURNAMENT_DIRECTOR_SELECTED_EVENT_KEY, "");
+  const [bulkRosterOpen, setBulkRosterOpen] = useState(false);
   const [eventSummary, setEventSummary] = useState(null);
   const [overview, setOverview] = useState({ matches: [], summary: null });
   const [loading, setLoading] = useState(false);
@@ -1688,6 +1690,15 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
         <SectionHeader
           title="Overview"
           action={
+            <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setBulkRosterOpen(true)}
+              className="sc-button"
+              disabled={!selectedEventId}
+            >
+              Bulk add players
+            </button>
             <button
               type="button"
               onClick={async () => {
@@ -1699,6 +1710,7 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
             >
               Refresh overview
             </button>
+            </div>
           }
         />
         <div className="grid gap-3">
@@ -1994,6 +2006,18 @@ export default function TournamentOverviewPanel({ eventsList = [], eventsReady =
           )}
         </div>
       </Card>
+
+      {bulkRosterOpen && selectedEventId ? (
+        <BulkRosterDialog
+          eventId={selectedEventId}
+          eventName={selectedEvent?.name || ""}
+          onClose={() => {
+            setBulkRosterOpen(false);
+            invalidateTournamentOverview(selectedEventId);
+            loadOverview({ forceRefresh: true });
+          }}
+        />
+      ) : null}
 
       {creatingMatch ? (
         <div

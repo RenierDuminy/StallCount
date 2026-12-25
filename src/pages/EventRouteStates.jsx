@@ -1,6 +1,7 @@
 // What an event URL shows while its event is being found, or when it cannot be.
 import { Link } from "react-router-dom";
 import { Card, SectionShell } from "../components/ui/primitives";
+import PageLoading from "../components/PageLoading";
 import { EVENTS_BASE_PATH } from "./eventWorkspaces";
 
 export function EventNotFound({ message }) {
@@ -17,5 +18,5 @@ export function EventNotFound({ message }) {
 }
 
 export function EventLoading() {
-  return <p className="p-6 text-center text-sm text-ink-muted">Loading event...</p>;
+  return <PageLoading label="Loading event..." />;
 }

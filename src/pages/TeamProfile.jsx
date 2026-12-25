@@ -4,6 +4,9 @@ import { MatchMediaButton } from "../components/MatchMediaButton";
 import CalendarSubscribeButton from "../components/CalendarSubscribeButton";
 import { isPastEvent } from "../utils/eventStandings";
 import { Card, Chip, Panel, SectionHeader, SectionShell, Field, Select } from "../components/ui/primitives";
+import PageLoading from "../components/PageLoading";
+import { useMinimumLoading } from "../hooks/useMinimumLoading";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { getPlayersByTeam } from "../services/playerService";
 import {
   getSpiritScoresForMatches,
@@ -71,6 +74,9 @@ export default function TeamProfilePage() {
     spiritScores: [],
   });
 
+  // Bumped to retry the load when the connection comes back after a failure.
+  const [reloadKey, setReloadKey] = useState(0);
+
   useEffect(() => {
     let ignore = false;
 
@@ -112,7 +118,7 @@ export default function TeamProfilePage() {
     return () => {
       ignore = true;
     };
-  }, [teamId, requestedEventId]);
+  }, [teamId, requestedEventId, reloadKey]);
 
   // Roster, player stats and spirit for the selected event only.
   useEffect(() => {
@@ -406,6 +412,13 @@ export default function TeamProfilePage() {
       : null,
   );
 
+  const online = useOnlineStatus(() => {
+    if (state.error) setReloadKey((key) => key + 1);
+  });
+  // Offline and the team could not load: the loader says so instead of an error.
+  const noConnection = !online && Boolean(state.error);
+  const pageLoader = useMinimumLoading(Boolean(state.loading || (activeTab !== "games" && !scopedReady)));
+
   return (
     <div className="min-h-screen bg-light-page text-[var(--sc-surface-light-ink)] [--color-ink:var(--sc-surface-light-ink)] [--sc-ink:var(--sc-surface-light-ink)] [--color-ink-muted:color-mix(in_srgb,var(--sc-surface-light-ink)_70%,transparent)] [--sc-ink-muted:color-mix(in_srgb,var(--sc-surface-light-ink)_70%,transparent)]">
       <SectionShell className="space-y-3 py-3 sm:space-y-6 sm:py-8">
@@ -413,18 +426,13 @@ export default function TeamProfilePage() {
           <SectionHeader
             title={displayName}
             description={divisionSummary}
-            action={
-              <div className="flex flex-wrap gap-2">
-                <Link to="/teams" className="sc-button is-light text-sm">
-                  Back to teams list
-                </Link>
-              </div>
-            }
             >
             </SectionHeader>
         </Card>
 
-        {state.error ? (
+        {noConnection ? (
+          <PageLoading label="Loading team..." textClassName="text-[var(--sc-surface-light-ink)]/70" />
+        ) : state.error ? (
           <Card variant="light" className="p-4 text-sm text-rose-700 shadow-md shadow-[rgba(8,25,21,0.06)] sm:p-6">
             {state.error}{" "}
             <Link to="/teams" className="font-semibold underline">
@@ -436,9 +444,6 @@ export default function TeamProfilePage() {
           <>
             <section className="space-y-3 sm:space-y-6">
               <SectionHeader
-                eyebrowVariant="tag"
-                title="Performance overview"
-                description="Key indicators compiled from schedule, roster, and spirit data."
                 action={
                   <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
                     <Field className="w-full max-w-xs" label="Event" htmlFor="team-event-filter">
@@ -499,13 +504,8 @@ export default function TeamProfilePage() {
               </div>
 
               <div className="space-y-3 sm:space-y-4">
-                {state.loading || (activeTab !== "games" && !scopedReady) ? (
-                  <Panel
-                    variant="light"
-                    className="border border-dashed border-[var(--sc-surface-light-border)] bg-white/70 p-4 text-center text-sm text-[var(--sc-surface-light-ink)]/70 sm:p-6"
-                  >
-                    Loading live team data...
-                  </Panel>
+                {pageLoader.active ? (
+                  <PageLoading label="Loading live team data..." leaving={pageLoader.leaving} textClassName="text-[var(--sc-surface-light-ink)]/70" />
                 ) : (
                   <>
                     {activeTab === "games" && (

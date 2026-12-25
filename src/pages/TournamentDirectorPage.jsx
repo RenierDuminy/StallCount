@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { getEventsList } from "../services/leagueService";
 import { Card, SectionHeader, SectionShell } from "../components/ui/primitives";
+import GuideLink from "../components/GuideLink";
 import usePersistentState from "../hooks/usePersistentState";
 import TournamentOverviewPanel from "./tournamentDirector/TournamentOverviewPanel";
 import LinkedUsersPanel from "./tournamentDirector/LinkedUsersPanel";
@@ -71,9 +71,7 @@ export default function TournamentDirectorPage() {
                 >
                   Match corrections
                 </button>
-                <Link to="/admin" className="sc-button">
-                  Back to admin hub
-                </Link>
+                <GuideLink guide="tournamentDirector" tone="light" className="self-center" />
               </div>
             }
           />

@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { getPlayerMatchStats } from "../services/teamService";
 import { Card, Panel, SectionShell, Field, Select } from "../components/ui/primitives";
+import PageLoading from "../components/PageLoading";
+import { useMinimumLoading } from "../hooks/useMinimumLoading";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { matchPath } from "../utils/links";
 import { formatPlayerLabel } from "../utils/playerList";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
@@ -14,6 +17,8 @@ export default function PlayerProfilePage() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // Bumped to retry the load when the connection comes back after a failure.
+  const [reloadKey, setReloadKey] = useState(0);
   const [eventFilter, setEventFilter] = useState(initialEventId);
 
   useEffect(() => {
@@ -46,7 +51,7 @@ export default function PlayerProfilePage() {
     return () => {
       ignore = true;
     };
-  }, [playerId]);
+  }, [playerId, reloadKey]);
 
   const identity = useMemo(() => {
     const first = rows[0];
@@ -175,6 +180,13 @@ export default function PlayerProfilePage() {
   // not the screen size, so a half-screen window is treated like a tablet:
   // one column throughout, summary above the match table; the summary tiles
   // and the table columns adapt to the width (one row of tiles when wide).
+  const pageLoader = useMinimumLoading(loading);
+  const online = useOnlineStatus(() => {
+    if (error) setReloadKey((key) => key + 1);
+  });
+  // Offline with nothing to show: the loader says so instead of an error.
+  const noConnection = !online && rows.length === 0 && Boolean(error || loading);
+
   return (
     <div className="min-h-screen bg-light-page text-[var(--sc-surface-light-ink)]">
       <SectionShell className="space-y-3 py-3 sm:space-y-5 sm:py-6">
@@ -219,19 +231,14 @@ export default function PlayerProfilePage() {
           </div>
         </Card>
 
-        {error && (
+        {error && !noConnection && (
           <Card variant="light" className="border border-rose-400/40 bg-rose-950/10 p-4 text-sm font-semibold text-rose-700 shadow-md shadow-[rgba(8,25,21,0.06)]">
             {error}
           </Card>
         )}
 
-        {loading ? (
-          <Panel
-            variant="light"
-            className="border border-dashed border-[var(--sc-surface-light-border)] bg-white/70 p-4 text-center text-sm text-[var(--sc-surface-light-ink)]/70 sm:p-6"
-          >
-            Loading player stats...
-          </Panel>
+        {pageLoader.active || noConnection ? (
+          <PageLoading label="Loading player stats..." leaving={pageLoader.leaving} textClassName="text-[var(--sc-surface-light-ink)]/70" />
         ) : !filteredRows.length ? (
           <Panel
             variant="light"

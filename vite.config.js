@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -52,6 +52,23 @@ function buildShaPlugin() {
   };
 }
 
+// The page loading animation (src/components/pageLoading.css and
+// pageLoadingFigure.svg) is also inlined into index.html, so it can show on the
+// first load before any JavaScript arrives. Read on every transform, so edits
+// show in the dev server too. Pages without the placeholders are untouched.
+function inlinePageLoaderPlugin() {
+  const read = (file) => readFileSync(new URL(`./src/components/${file}`, import.meta.url), "utf8").trim();
+  return {
+    name: "stallcount-inline-page-loader",
+    transformIndexHtml(html) {
+      if (!html.includes("<!-- page-loader:")) return html;
+      return html
+        .replace("<!-- page-loader:css -->", () => `<style>${read("pageLoading.css")}</style>`)
+        .replace("<!-- page-loader:figure -->", () => read("pageLoadingFigure.svg"));
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __BUILD_SHA__: JSON.stringify(COMMIT_SHA),
@@ -61,6 +78,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     buildShaPlugin(),
+    inlinePageLoaderPlugin(),
     VitePWA({
       strategies: "injectManifest",
       srcDir: "src",
