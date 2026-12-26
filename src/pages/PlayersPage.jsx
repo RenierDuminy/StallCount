@@ -487,6 +487,8 @@ function PlayersPage({ eventId }) {
 
           {pageLoader.active || noConnection ? (
             <PageLoading label="Loading player stats..." leaving={pageLoader.leaving} />
+          ) : !eventFilter && !eventsError ? (
+            <PageLoading prompt="Select an event to load player stats." />
           ) : emptyMessage ? (
             <p className="py-6 text-center text-sm text-ink-muted">{emptyMessage}</p>
           ) : (

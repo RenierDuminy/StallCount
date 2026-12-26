@@ -1,14 +1,43 @@
 # StallCount
 
-StallCount is a web application for managing league and tournament operations. It provides public event information alongside authenticated tools for scorekeeping, roster management, notifications, playoff configuration, and administrative workflows.
+StallCount is a free, open-source web app for running and following ultimate frisbee leagues and tournaments. It is live at **https://stallcount.vercel.app**.
+
+- **Everyone:** live scores, schedules, standings, brackets, player statistics, spirit rankings, match reports and calendar feeds, with no account.
+- **Players and fans:** push notifications for the teams, matches, players and events they follow.
+- **Scorekeepers:** a live scoring console that works offline, with several scorekeepers able to follow one match, and a scrimmage console that needs no account.
+- **Captains:** rosters, spirit scores, MVPs, result confirmation, and adding their own co-captains and scorekeepers.
+- **Tournament directors:** event setup, roles, match corrections, playoffs and Swiss draws that fill in by themselves.
+- **Streamers and developers:** broadcast overlays for OBS, and a free read-only API.
+
+## Guides
+
+- [Public guide](public/guides/public-guide.pdf): for players and fans
+- [Captain's guide](public/guides/captain-guide.pdf)
+- [Score keeper sheet](public/guides/scorekeeper-sheet.pdf): two pages to print for the sideline
+- [Stream crew guide](public/guides/stream-guide.pdf): OBS settings, checklists and troubleshooting
+- [Tournament director's guide](public/guides/tournament-director-guide.pdf)
+- [Full manual](public/guides/stallcount-manual.pdf)
+
+For developers: [CONTRIBUTING.md](CONTRIBUTING.md) explains how to take part, and [docs/APP_EXPLANATION.txt](docs/APP_EXPLANATION.txt) how the code fits together. Ideas and bug reports go in [Discussions](https://github.com/RenierDuminy/StallCount/discussions).
 
 ## Technical Summary
 
 The frontend is built as a single-page application using React 19, Vite 8, React Router 7 and Tailwind CSS 4. Data access, authentication, and core operational workflows are backed by Supabase, with shared client and domain logic organised through the service layer in `src/services/`. The application is also configured as a progressive web app using `vite-plugin-pwa`, enabling installation on supported devices, asset caching, and improved resilience for live scoring workflows.
 
-Production builds are generated with `npm run build` and deployed on Vercel, with single-page application rewrites configured in `vercel.json`. The repository also includes a Vercel API route at `api/playoff-resolve.js` that fills playoff brackets; Supabase calls it a couple of minutes after a result comes in, and every 6 hours as a backup. Push notification delivery is handled separately by the Supabase Edge Function located in `supabase/functions/notification-dispatcher/`.
+Production builds are generated with `npm run build` and deployed on Vercel, with single-page application rewrites configured in `vercel.json`. The server functions in `api/` are:
 
-Database changes (tables, functions, triggers, policies, cron jobs) are applied by hand in the Supabase SQL editor; the SQL is kept outside this repository. `docs/SQL_structure.txt` is a snapshot of the table structure, which the tournament director's table browser also reads at build time.
+| Function | What it does |
+|---|---|
+| `playoff-resolve.js` | Fills playoff brackets. Supabase calls it a couple of minutes after a result comes in, and every 6 hours as a backup |
+| `public-v1.js` | The public API, at `/api/v1` |
+| `home-summary.js` | Cached summaries for the home page |
+| `calendar.js` | Calendar feeds (`/calendar/<event>.ics`) |
+| `readable-page.js` | Plain HTML versions of event, match and team pages for AI crawlers and link previews |
+| `sitemap.js` | The live `/sitemap.xml` |
+
+Push notification delivery is handled separately by the Supabase Edge Function located in `supabase/functions/notification-dispatcher/`.
+
+Database changes (tables, functions, triggers, policies, cron jobs) are applied by hand in the Supabase SQL editor; the SQL is kept outside this repository. `docs/SQL_structure.txt` is a snapshot of the table structure, which the Data tab of the admin-only System admin page also reads at build time.
 
 ### Push notification delivery
 
@@ -36,9 +65,15 @@ Setup: store `playoff_resolver_url` (`https://<domain>/api/playoff-resolve`) and
 
 ## Local Run
 
-Install dependencies with `npm install`, configure the required Supabase environment variables in `.env.local` (see `.env.example`), and start the development server with `npm run dev`.
+1. `npm install`
+2. Copy `.env.example` to `.env.local` and fill in the Supabase variables.
+3. `npm run dev`
 
-For automatic playoff resolution in production, also configure on Vercel:
+The functions in `api/` do not run under `npm run dev`. The home page then reads from Supabase directly; the public API, calendar feeds and playoff filling need a Vercel deployment.
+
+`npm run lint` and `npm run build` check a change. There are no automated tests, so also try it in the running app.
+
+In production, also configure on Vercel for automatic playoff resolution (`.env.example` lists every variable):
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
@@ -51,7 +86,7 @@ StallCount has a free, read-only API for events, matches, standings, playoff bra
 - **OpenAPI description:** https://stallcount.vercel.app/api/v1/openapi.json (no key needed)
 - **Guide and free API keys:** https://stallcount.vercel.app/user/api (sign in with a free StallCount account)
 
-The code lives in `api/public-v1.js` and `api/_lib/publicApi/`.
+The code is in `api/public-v1.js` and `api/_lib/publicApi/`.
 
 ## Licence
 

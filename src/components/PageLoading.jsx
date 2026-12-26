@@ -27,8 +27,19 @@ export default function PageLoading({
   leaving = false,
   className = "",
   textClassName = "text-ink-muted",
+  prompt = "",
 }) {
   const online = useOnlineStatus();
+  if (prompt) {
+    // Waiting for the user to choose something (an event, a match): shown at
+    // once, with the prompt as the line underneath.
+    return (
+      <div className={`sc-load is-prompt flex flex-col items-center gap-3 px-4 py-8 text-center text-sm ${textClassName} ${className}`}>
+        <div className="w-full" dangerouslySetInnerHTML={{ __html: figure }} />
+        <p>{prompt}</p>
+      </div>
+    );
+  }
   return (
     <div role="status" className={`sc-load${leaving ? " is-leaving" : ""} flex flex-col items-center gap-3 px-4 py-8 text-center text-sm ${textClassName} ${className}`}>
       {/* Static markup bundled with the app, never user content. */}

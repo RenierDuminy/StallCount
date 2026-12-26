@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import PageLoading from "../components/PageLoading";
 import { Link } from "react-router-dom";
 import { SectionHeader, SectionShell } from "../components/ui/primitives";
 import { getEventHierarchy } from "../services/leagueService";
@@ -159,9 +160,7 @@ export default function EventSpiritPage() {
 
       <SectionShell as="main" className="w-full max-w-none space-y-8 py-4 sm:py-6">
         {!eventId ? (
-          <p className="py-6 text-center text-sm text-ink-muted">
-            Choose an event from its page to see spirit rankings.
-          </p>
+          <PageLoading prompt="Choose an event from its page to see spirit rankings." />
         ) : loading ? (
           <p className="py-6 text-center text-sm text-ink-muted">
             Loading spirit scores...

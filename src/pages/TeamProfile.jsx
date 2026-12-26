@@ -426,26 +426,8 @@ export default function TeamProfilePage() {
           <SectionHeader
             title={displayName}
             description={divisionSummary}
-            >
-            </SectionHeader>
-        </Card>
-
-        {noConnection ? (
-          <PageLoading label="Loading team..." textClassName="text-[var(--sc-surface-light-ink)]/70" />
-        ) : state.error ? (
-          <Card variant="light" className="p-4 text-sm text-rose-700 shadow-md shadow-[rgba(8,25,21,0.06)] sm:p-6">
-            {state.error}{" "}
-            <Link to="/teams" className="font-semibold underline">
-              Return to teams list
-            </Link>
-            .
-          </Card>
-        ) : (
-          <>
-            <section className="space-y-3 sm:space-y-6">
-              <SectionHeader
-                action={
-                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
+            action={state.error ? null : (
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
                     <Field className="w-full max-w-xs" label="Event" htmlFor="team-event-filter">
                       <Select
                         id="team-event-filter"
@@ -470,8 +452,23 @@ export default function TeamProfilePage() {
                       />
                     ) : null}
                   </div>
-                }
-              />
+            )}
+          />
+        </Card>
+
+        {noConnection ? (
+          <PageLoading label="Loading team..." textClassName="text-[var(--sc-surface-light-ink)]/70" />
+        ) : state.error ? (
+          <Card variant="light" className="p-4 text-sm text-rose-700 shadow-md shadow-[rgba(8,25,21,0.06)] sm:p-6">
+            {state.error}{" "}
+            <Link to="/teams" className="font-semibold underline">
+              Return to teams list
+            </Link>
+            .
+          </Card>
+        ) : (
+          <>
+            <section className="space-y-3 sm:space-y-6">
               <div className="grid gap-2 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
                 <SummaryStat label="Games played" value={metrics.gamesPlayed} />
                 <SummaryStat label="Record (W-L-D)" value={ready ? recordLabel : "—"} />

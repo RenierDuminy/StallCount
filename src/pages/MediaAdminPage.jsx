@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import PageLoading from "../components/PageLoading";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getEventsList } from "../services/leagueService";
@@ -624,7 +625,7 @@ export default function MediaAdminPage() {
                   </div>
                 </div>
               ) : (
-                <p className="text-sm text-ink-muted">Select an event and match to view details.</p>
+                <PageLoading prompt="Select an event and match to view details." />
               )}
             </section>
           </div>

@@ -21,13 +21,16 @@ npm install
 npm run dev
 ```
 
-Create `.env.local` with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see the README). Before opening a pull request, run `npm run lint` and `npm run build`, and try your change in the running app; there are no automated tests.
+Before the last step, copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. [docs/APP_EXPLANATION.txt](docs/APP_EXPLANATION.txt) explains how the code fits together. Before opening a pull request, run `npm run lint` and `npm run build`, and try your change in the running app; there are no automated tests.
 
 ## Ground rules
 
 - **The scorekeeper console comes first.** Everything else is built on what it records, so changes to `src/pages/scorekeeper/` or the services it calls must be proven in the running app, not inferred from a passing build.
 - Keep pull requests focused: change only what the discussion agreed.
 - User-facing text uses UK English (colour, cancelled, initialised).
+- Colours come from the tokens in `src/theme.css`, never hex values in a component (the linter checks this).
+- When a change alters what people see or do, say so in the pull request, so that the guides in `public/guides/` can be updated.
+- Made-up people in examples are obviously made up (John Doe, Jane Doe, `example.com`).
 - Never commit secrets, real players' personal details or `.sql` files.
 
 ## Licence

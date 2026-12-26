@@ -1785,8 +1785,6 @@ export default function ModularScoreKeeperView({ format: formatKey, scrimmage = 
           remainingTimeouts,
           displayTeamA,
           displayTeamB,
-          displayTeamAShort,
-          displayTeamBShort,
           halfRemainingLabel,
           onGameStoppage: handleGameStoppage,
           timerRunning,

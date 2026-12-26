@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import PageLoading from "../components/PageLoading";
 import { Link, useSearchParams } from "react-router-dom";
 import { Field, SectionShell, Select } from "../components/ui/primitives";
 import ScrollEdgeFades from "../components/ScrollEdgeFades";
@@ -213,9 +214,7 @@ export default function EventRostersPage() {
               Loading rosters...
             </p>
           ) : !selectedEventId ? (
-            <p className="py-6 text-center text-sm text-ink-muted">
-              Choose an event to see its rosters.
-            </p>
+            <PageLoading prompt="Choose an event to see its rosters." />
           ) : groupedTeams.length === 0 ? (
             <p className="py-6 text-center text-sm text-ink-muted">
               {selectedDivisionId

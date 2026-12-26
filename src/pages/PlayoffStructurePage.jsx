@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PageLoading from "../components/PageLoading";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Chip,
@@ -3088,9 +3089,7 @@ export default function PlayoffStructurePage() {
             />
 
             {!selectedEventId ? (
-              <Panel variant="muted" className="p-2 text-sm text-ink-muted">
-                Choose an event to load its playoff structure.
-              </Panel>
+              <PageLoading prompt="Choose an event to load its playoff structure." />
             ) : null}
 
             {selectedEventId && !brackets.length ? (

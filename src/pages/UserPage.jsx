@@ -648,18 +648,19 @@ export default function UserPage() {
                 )}
               </>
             }
+            className="flex-row! items-center! justify-between"
+            action={
+              user ? (
+                <button className="sc-button is-ghost" type="button" onClick={handleLogout}>
+                  Sign out
+                </button>
+              ) : (
+                <Link to="/login" className="sc-button">
+                  Log in
+                </Link>
+              )
+            }
           />
-          <div>
-            {user ? (
-              <button className="sc-button is-ghost" type="button" onClick={handleLogout}>
-                Sign out
-              </button>
-            ) : (
-              <Link to="/login" className="sc-button">
-                Log in
-              </Link>
-            )}
-          </div>
           {profileError && (
             <Panel variant="muted" className="p-3 text-sm text-ink sm:p-4">
               {profileError}

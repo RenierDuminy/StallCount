@@ -48,6 +48,7 @@
    keep in step with LOADER_SHOW_DELAY_MS in src/hooks/useMinimumLoading.js. */
 .sc-load,.sc-boot{animation:sc-in .3s .75s both}
 .sc-load.is-leaving{animation:sc-out .2s both}
+.sc-load.is-prompt{animation:none}
 @keyframes sc-in{from{opacity:0}}
 @keyframes sc-out{to{opacity:0}}
 .sc-boot{display:flex;min-height:100vh;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;font:14px/1.5 system-ui,sans-serif;color:#9fb3a8}

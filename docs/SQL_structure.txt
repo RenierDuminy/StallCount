@@ -1,9 +1,10 @@
 -- WARNING: This schema is for context only and is not meant to be run.
 -- Table order and constraints may not be valid for execution.
--- Generated 2026-11-08 from the live database (docs/db-export.sql).
--- Checked against the live database 2026-11-28 (same tables, columns, types and keys).
--- 2026-12-08: api_clients, api_usage_daily and matches.updated_at added for the public API
--- (docs/public-api.sql, applied by hand).
+-- Generated 2026-12-26 from the live database (docs/db-export.sql).
+-- Left out on purpose: public.match_scorekeepers (match_id, user_id, joined_at, last_seen_at,
+-- primary_since, primary_until, took_over_from; primary key match_id, user_id). The API roles cannot
+-- read it, and System admin's delete check counts every table listed here that refers to a row, so
+-- listing it would block deleting a match there.
 
 CREATE TABLE public.abba_line (
   line text NOT NULL,
@@ -24,12 +25,14 @@ CREATE TABLE public.api_clients (
   last_used_at timestamp with time zone,
   minute_window timestamp with time zone,
   minute_count integer NOT NULL DEFAULT 0,
+  owner_id uuid,
   CONSTRAINT api_clients_pkey PRIMARY KEY (id),
   CONSTRAINT api_clients_key_hash_key UNIQUE (key_hash),
   CONSTRAINT api_clients_key_hash_check CHECK ((key_hash ~ '^[0-9a-f]{64}$'::text)),
-  CONSTRAINT api_clients_per_minute_limit_check CHECK ((per_minute_limit > 0)),
   CONSTRAINT api_clients_per_day_limit_check CHECK ((per_day_limit > 0)),
-  CONSTRAINT api_clients_created_by_fkey FOREIGN KEY (created_by) REFERENCES profiles(id) ON DELETE SET NULL
+  CONSTRAINT api_clients_per_minute_limit_check CHECK ((per_minute_limit > 0)),
+  CONSTRAINT api_clients_created_by_fkey FOREIGN KEY (created_by) REFERENCES profiles(id) ON DELETE SET NULL,
+  CONSTRAINT api_clients_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES profiles(id) ON DELETE CASCADE
 );
 CREATE TABLE public.api_usage_daily (
   client_id uuid NOT NULL,
@@ -160,9 +163,9 @@ CREATE TABLE public.events (
   auto_resolve_playoffs boolean NOT NULL DEFAULT false,
   slug text NOT NULL,
   CONSTRAINT events_pkey PRIMARY KEY (id),
+  CONSTRAINT events_name_start_date_key UNIQUE (name, start_date),
   CONSTRAINT events_slug_key UNIQUE (slug),
   CONSTRAINT events_slug_format CHECK ((slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)),
-  CONSTRAINT events_name_start_date_key UNIQUE (name, start_date),
   CONSTRAINT events_type_check CHECK ((type = ANY (ARRAY['league'::text, 'tournament'::text, 'season'::text]))),
   CONSTRAINT "events_Status_fkey" FOREIGN KEY ("Status") REFERENCES match_status(code)
 );
@@ -207,7 +210,7 @@ CREATE TABLE public.match_events (
   id smallint NOT NULL DEFAULT nextval('event_types_id_seq'::regclass),
   code text NOT NULL,
   description text,
-  CONSTRAINT match_events_pkey PRIMARY KEY (id),
+  CONSTRAINT event_types_pkey PRIMARY KEY (id),
   CONSTRAINT event_types_code_key UNIQUE (code)
 );
 CREATE TABLE public.match_logs (
@@ -220,11 +223,14 @@ CREATE TABLE public.match_logs (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   abba_line text,
   optimistic_id text,
+  recorded_by uuid DEFAULT auth.uid(),
+  updated_at timestamp with time zone,
   CONSTRAINT match_logs_pkey PRIMARY KEY (id),
   CONSTRAINT match_logs_abba_line_fkey FOREIGN KEY (abba_line) REFERENCES abba_line(line),
   CONSTRAINT match_logs_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES player(id),
   CONSTRAINT match_logs_event_type_id_fkey FOREIGN KEY (event_type_id) REFERENCES match_events(id),
   CONSTRAINT match_logs_match_id_fkey FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
+  CONSTRAINT match_logs_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES auth.users(id) ON DELETE SET NULL,
   CONSTRAINT match_logs_secondary_actor_id_fkey FOREIGN KEY (secondary_actor_id) REFERENCES player(id),
   CONSTRAINT match_logs_team_id_fkey FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE SET NULL
 );
@@ -237,12 +243,12 @@ CREATE TABLE public.match_mvps (
   submitted_by uuid,
   submitted_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT match_mvps_pkey PRIMARY KEY (id),
-  CONSTRAINT match_mvps_category_check CHECK ((category = ANY (ARRAY['open'::text, 'male'::text, 'female'::text, 'spirit'::text]))),
   CONSTRAINT match_mvps_one_per_category UNIQUE (match_id, team_id, category),
+  CONSTRAINT match_mvps_category_check CHECK ((category = ANY (ARRAY['open'::text, 'male'::text, 'female'::text, 'spirit'::text]))),
   CONSTRAINT match_mvps_match_id_fkey FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
-  CONSTRAINT match_mvps_team_id_fkey FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
   CONSTRAINT match_mvps_player_id_fkey FOREIGN KEY (player_id) REFERENCES player(id) ON DELETE CASCADE,
-  CONSTRAINT match_mvps_submitted_by_fkey FOREIGN KEY (submitted_by) REFERENCES auth.users(id) ON DELETE SET NULL
+  CONSTRAINT match_mvps_submitted_by_fkey FOREIGN KEY (submitted_by) REFERENCES auth.users(id) ON DELETE SET NULL,
+  CONSTRAINT match_mvps_team_id_fkey FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE
 );
 CREATE TABLE public.match_status (
   code text NOT NULL,
@@ -307,7 +313,7 @@ CREATE TABLE public.player (
   description text,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   has_birthday boolean GENERATED ALWAYS AS ((birthday IS NOT NULL)) STORED,
-  CONSTRAINT player_pkey PRIMARY KEY (id),
+  CONSTRAINT players_pkey PRIMARY KEY (id),
   CONSTRAINT players_gender_code_fkey FOREIGN KEY (gender_code) REFERENCES genders(code)
 );
 CREATE TABLE public.player_match_stats (
@@ -335,7 +341,7 @@ CREATE TABLE public.player_statistics (
   blocks smallint NOT NULL DEFAULT '0'::smallint,
   turnovers smallint NOT NULL DEFAULT '0'::smallint,
   player_id uuid NOT NULL,
-  CONSTRAINT player_statistics_pkey PRIMARY KEY (player_id),
+  CONSTRAINT players_statistics_pkey PRIMARY KEY (player_id),
   CONSTRAINT players_statistics_player_id_fkey FOREIGN KEY (player_id) REFERENCES player(id)
 );
 CREATE TABLE public.playoff_resolve_requests (
@@ -430,11 +436,11 @@ CREATE TABLE public.spirit_scores (
   submitted_at timestamp with time zone NOT NULL DEFAULT now(),
   is_final boolean NOT NULL DEFAULT false,
   CONSTRAINT spirit_scores_pkey PRIMARY KEY (id),
-  CONSTRAINT spirit_scores_communication_check CHECK (((communication >= 0) AND (communication <= 5))),
-  CONSTRAINT spirit_scores_fouls_fairness_check CHECK (((fouls_contact >= 0) AND (fouls_contact <= 5))),
-  CONSTRAINT spirit_scores_positive_attitude_check CHECK (((positive_attitude >= 0) AND (positive_attitude <= 5))),
-  CONSTRAINT spirit_scores_rules_knowledge_check CHECK (((rules_knowledge >= 0) AND (rules_knowledge <= 5))),
-  CONSTRAINT spirit_scores_self_control_check CHECK (((self_control >= 0) AND (self_control <= 5))),
+  CONSTRAINT spirit_scores_communication_check CHECK (((communication >= 0) AND (communication <= 4))),
+  CONSTRAINT spirit_scores_fouls_contact_check CHECK (((fouls_contact >= 0) AND (fouls_contact <= 4))),
+  CONSTRAINT spirit_scores_positive_attitude_check CHECK (((positive_attitude >= 0) AND (positive_attitude <= 4))),
+  CONSTRAINT spirit_scores_rules_knowledge_check CHECK (((rules_knowledge >= 0) AND (rules_knowledge <= 4))),
+  CONSTRAINT spirit_scores_self_control_check CHECK (((self_control >= 0) AND (self_control <= 4))),
   CONSTRAINT spirit_scores_match_id_fkey FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
   CONSTRAINT spirit_scores_rated_team_id_fkey FOREIGN KEY (rated_team_id) REFERENCES teams(id) ON DELETE CASCADE,
   CONSTRAINT spirit_scores_submitted_by_fkey1 FOREIGN KEY (submitted_by) REFERENCES auth.users(id)

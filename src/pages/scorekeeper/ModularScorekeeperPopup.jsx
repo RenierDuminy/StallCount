@@ -195,8 +195,6 @@ export function ScorekeeperPopups({
     remainingTimeouts = { A: 0, B: 0 },
     displayTeamA: timeDisplayTeamA,
     displayTeamB: timeDisplayTeamB,
-    displayTeamAShort,
-    displayTeamBShort,
     halfRemainingLabel,
     onGameStoppage,
     timerRunning,
@@ -932,66 +930,50 @@ export function ScorekeeperPopups({
               </p>
             )}
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div>
-                <p className="text-base font-semibold">{timeDisplayTeamA}</p>
+            {/* Side by side on every screen, with a wide gap so a tap cannot land
+                on the other team. The buttons share a grid row, so they stay the
+                same height when one team's name wraps. */}
+            <div className="my-5 grid grid-cols-2 gap-x-8 gap-y-1.5">
+              <p className="col-span-2 text-center text-base font-semibold">Timeout</p>
+              {[
+                { key: "A", name: timeDisplayTeamA },
+                { key: "B", name: timeDisplayTeamB },
+              ].map((team) => (
                 <button
+                  key={team.key}
                   type="button"
+                  aria-label={`Timeout ${team.name || team.key}`}
                   onClick={() => {
                     if (onTimeout) {
-                      onTimeout("A");
+                      onTimeout(team.key);
                     }
                   }}
-                  disabled={stoppageActive || halftimeBreakActive || remainingTimeouts.A === 0}
-                  className="mt-1.5 w-full rounded-full bg-[#162e6a] px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-[#1e4fd7] disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={stoppageActive || halftimeBreakActive || remainingTimeouts[team.key] === 0}
+                  className="flex min-h-12 min-w-0 items-center justify-center rounded-xl bg-[#162e6a] px-2 py-1.5 text-white transition hover:bg-[#1e4fd7] disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Timeout {displayTeamAShort || "A"}
+                  <span className="max-w-full break-words text-sm font-semibold leading-tight">
+                    {team.name || team.key}
+                  </span>
                 </button>
-                <p className="mt-1 text-xs">
-                  Remaining (total): {remainingTimeouts.A}
-                  {remainingTimeouts.A > 0 && halfRemainingLabel && halfRemainingLabel("A") !== "N/A" && (
-                    <>
-                      <br />
-                      Remaining (half): {halfRemainingLabel("A")}
-                    </>
-                  )}
-                </p>
-                {remainingTimeouts.A === 0 && (
-                  <p className="mt-1 text-xs font-semibold text-[#991b1b]">
-                    If called, +2 on the stall count
+              ))}
+              {["A", "B"].map((key) => (
+                <div key={key}>
+                  <p className="text-xs">
+                    Remaining (total): {remainingTimeouts[key]}
+                    {remainingTimeouts[key] > 0 && halfRemainingLabel && halfRemainingLabel(key) !== "N/A" && (
+                      <>
+                        <br />
+                        Remaining (half): {halfRemainingLabel(key)}
+                      </>
+                    )}
                   </p>
-                )}
-              </div>
-
-              <div>
-                <p className="text-base font-semibold">{timeDisplayTeamB}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onTimeout) {
-                      onTimeout("B");
-                    }
-                  }}
-                  disabled={stoppageActive || halftimeBreakActive || remainingTimeouts.B === 0}
-                  className="mt-1.5 w-full rounded-full bg-[#162e6a] px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-[#1e4fd7] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Timeout {displayTeamBShort || "B"}
-                </button>
-                <p className="mt-1 text-xs">
-                  Remaining (total): {remainingTimeouts.B}
-                  {remainingTimeouts.B > 0 && halfRemainingLabel && halfRemainingLabel("B") !== "N/A" && (
-                    <>
-                      <br />
-                      Remaining (half): {halfRemainingLabel("B")}
-                    </>
+                  {remainingTimeouts[key] === 0 && (
+                    <p className="mt-1 text-xs font-semibold text-[#991b1b]">
+                      If called, +2 on the stall count
+                    </p>
                   )}
-                </p>
-                {remainingTimeouts.B === 0 && (
-                  <p className="mt-1 text-xs font-semibold text-[#991b1b]">
-                    If called, +2 on the stall count
-                  </p>
-                )}
-              </div>
+                </div>
+              ))}
             </div>
 
             <button

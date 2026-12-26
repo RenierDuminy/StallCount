@@ -863,12 +863,12 @@ export default function MatchesPage() {
           <PageLoading label="Loading match..." leaving={pageLoader.leaving} />
         ) : !selectedEventId ? (
           <div className="sc-card-muted space-y-4 p-5 text-center text-sm text-ink-muted">
-            <p>Choose an event above to see its matches.</p>
+            <PageLoading prompt="Choose an event above to see its matches." className="py-2!" />
             <MatchPickerSteps />
           </div>
         ) : !selectedMatchId ? (
           <div className="sc-card-muted space-y-4 p-5 text-center text-sm text-ink-muted">
-            <p>Choose a match to see its score, timeline and match log.</p>
+            <PageLoading prompt="Choose a match to see its score, timeline and match log." className="py-2!" />
             <MatchPickerSteps />
           </div>
         ) : matchPlaceholder ? (

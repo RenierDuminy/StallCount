@@ -1,235 +1,172 @@
-StallCount application overview
-===============================
+StallCount: how the code fits together
+======================================
 
-Purpose and stack
------------------
-StallCount is a Vite + React single-page application that surfaces live
-Supabase data for tournament crews. It uses functional React components,
-Tailwind CSS utility classes, and the `vite-plugin-pwa` plugin to ship an
-installable progressive web app with offline awareness.
+An overview for contributors. Setup and deployment are in README.md, how to
+contribute in CONTRIBUTING.md, the event rules format in docs/rules.txt, and the
+table structure in docs/SQL_structure.txt.
 
-Routing, layout, and state
---------------------------
-- `src/AppRoutes.jsx` wires `BrowserRouter` routes using React lazy/Suspense
-  for code splitting. Each route renders inside `AppLayout`, which applies
-  the global `SiteHeader` and reserves space for page content via <Outlet />.
-  An `ErrorBoundary` wraps every route via the `<Guarded>` helper, and a
-  `<ScrollToTop>` component resets scroll position on navigation.
-- `SiteHeader` centralizes the logo, navigation, login link, and a mobile
-  dropdown menu so the same header appears everywhere.
-- `AuthContext` (`src/context/AuthContext.jsx`) bootstraps Supabase auth,
-  keeps the current session in state, and broadcasts `{ session, loading }`
-  through React context.
-- `ProtectedRoute` (`src/components/ProtectedRoute.jsx`) gates protected
-  routes. It supports three modes: session-only (`requireNonViewer`),
-  permission-based (`allowedPermissions`), and role-based (`allowedRoles`).
-  Permissions are defined in `src/utils/accessControl.js`.
-- `ConnectionBanner` + `useInstallPrompt` detect offline status and the
-  `beforeinstallprompt` event to encourage installing the PWA or warn when
-  the device goes offline.
-- `ErrorBoundary` (`src/components/ErrorBoundary.jsx`) catches render errors
-  per-route and shows a fallback instead of a blank screen.
 
-Authentication workflow
+The parts
+---------
+- The app: a React single-page application (Vite, React Router, Tailwind CSS 4),
+  installable as a PWA. Code in src/.
+- The database: Supabase (Postgres, Auth, realtime). Row-level security decides
+  what each person can read and write; the app's own checks only decide what to
+  show. SQL is applied by hand and kept outside the repository.
+- Server functions on Vercel, in api/: playoff filling, the public API, the home
+  page summaries, calendar feeds, the sitemap, and plain pages for crawlers and
+  link previews.
+- One Supabase Edge Function, supabase/functions/notification-dispatcher, which
+  sends push notifications.
+- Broadcast overlays: standalone pages in overlays/ for OBS, controlled from
+  /admin/overlays.
+
+
+Two ideas to know first
 -----------------------
-1. Environment variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`,
-   `VITE_SUPABASE_REDIRECT_URL`) are read at build time inside
-   `src/services/supabaseClient.ts`. Missing values throw during startup,
-   so the same variables must exist locally and in production.
-2. `supabaseClient.ts` exports a configured `createClient` instance shared
-   across services and the Auth context.
-3. `LoginPage.jsx` renders Supabase's hosted `<Auth />` component. It passes
-   the redirect URL (env override or current location) and whitelists Google
-   as the provider. After Sign In, Supabase redirects back to `/login`, the
-   Auth context receives the new session, and `<Navigate replace>` sends the
-   user to `/`.
-4. Signed-out requests carry the header `x-access-level: user` (added by the
-   fetch wrapper in `supabaseClient.ts`). No RLS policy reads it; access is
-   decided by the policies on each table, keyed on `auth.uid()`.
+1. The match log is the match. The scorekeeper console writes only rows to
+   `match_logs` (a point, a turnover, a timeout ...). The database counts the score
+   and moves the status on from those rows. Clock, possession, caps, timeouts and
+   the statistics are worked out by replaying them. To change behaviour, derive it
+   from the log; do not store a second copy.
+2. The scorekeeper console comes first. Everything else is built on what it
+   records, often on a phone with a poor connection. Changes to it, or to services
+   it calls, must be proven in the running app.
 
-Data layer
-----------
-Every data fetch goes through files in `src/services/` and runs against the
-Supabase REST API:
-- `teamService.ts`, `playerService.ts`, `leagueService.ts`, `matchService.js`,
-  `venueService.ts`, `statsService.ts` handle core entity queries.
-- `matchLogService.ts` and `realtimeService.js` provide write helpers for
-  scoring flows (initialising matches, updating point-by-point logs).
-- `liveEventService.ts` manages the live_events table for push notifications.
-- `scorekeeperSessionStore.js` and `scrimmageSessionStore.js` persist
-  in-progress scorekeeper/scrimmage state locally between page reloads.
-- `offlineQueue.ts` queues writes when the device is offline and replays
-  them when connectivity is restored.
-- `schemaService.ts` parses `docs/SQL_structure.txt` at build time (via
-  `?raw`) to give the tournament director's table browser its column lists.
-  Columns the API roles may not read (currently `player.birthday`) are
-  hidden there.
-- `homeSummaryService.js` batches the multiple parallel queries for the
-  public landing page.
-- `eventPageService.js` loads the standard event page in one cached read.
-- `matchLogDerivation.js` replays match_logs into point numbers and running
-  scores; `matchCorrectionsService.js` and `matchCorrectionChecks.js` drive
-  the match corrections tool.
-- `captainService.js` calls the captain RPCs (spirit score, result
-  confirmation); `playerMergeService.js` de-duplicates player records;
-  `seasonReportService.js` builds season reports; `bracketTemplateService.js`
-  instantiates bracket templates; `customScriptService.js` runs the bundled
-  admin scripts in `src/customScripts/`.
-- `adminService.ts`, `userService.js`, `subscriptionService.ts`,
-  `pushSubscriptionService.ts`, `spiritScoreService.js`,
-  `tournamentDirectorService.js`, `playoffStructureService.js` and
-  `eventSetupService.js` cover their respective admin and operator workflows.
-- Player dates of birth are never read by the app. `playerService.ts` selects
-  `has_birthday` instead and checks a typed date with the
-  `players_with_birthday` RPC (see CLAUDE.md, Player birthdays).
 
-Pages and routes
+Where things are
 ----------------
-Public (no auth required):
-- `/`                    → `HomePage.jsx` — public landing dashboard with
-                           hero messaging, summary stats, recent events,
-                           divisions, matches, and highlighted teams.
-- `/login`               → `LoginPage.jsx` — Supabase auth UI + module listing.
-- `/players`             → `PlayersPage.jsx` — read-only player table.
-- `/players/:playerId`   → `PlayerProfilePage.jsx` — individual player stats.
-- `/teams`               → `Teams.jsx` — read-only team table.
-- `/teams/:teamId`       → `TeamProfile.jsx` — team profile and roster.
-- `/matches`, `/matches/:matchId` → `MatchesPage.jsx` — match listing and
-                           match detail.
-- `/events`              → `EventsPage.jsx` — event listing.
-- `/event/:slug`         → `StandardEventPage.jsx` — the standard page every
-                           event gets automatically.
-- `/event-spirit`        → `EventSpiritPage.jsx` — public spirit ranking.
-- `/community`           → `CommunityPage.jsx`
-- `/event-rosters`       → `EventRostersPage.jsx`
-- `/event-rules`         → `EventRulesPage.jsx`
-- `/events/:slug`        → custom event workspaces discovered by
-                           `src/pages/eventWorkspaces.js`. Only events in
-                           `CUSTOM_WORKSPACE_EVENTS`
-                           (`src/pages/standardEventTemplates.js`) keep theirs;
-                           every other workspace URL redirects to the standard
-                           page.
+src/main.jsx, App.jsx, AppRoutes.jsx   start-up and every route
+src/context/AuthContext.jsx            session and roles
+src/utils/accessControl.js             which role or permission opens what
+src/components/                        shared components; ui/ holds the primitives
+src/pages/                             one file per page, with a folder for each
+                                       page that has several parts
+src/services/                          all database reads and writes
+src/hooks/, src/utils/                 shared hooks and pure helpers
+src/theme.css                          colours, type scale and spacing tokens
+src/sw.js, src/pwa/                    service worker and push subscriptions
+src/overlay/, overlays/                overlay control room and the OBS pages
+src/data/bracketTemplates.js           playoff and Swiss templates
+api/_lib/                              code shared by the server functions
 
-Auth-required:
-- `/user`                → `UserPage.jsx` — user profile (session only)
-- `/notifications`       → `NotificationsPage.jsx` (session required)
-- `/admin`               → `AdminPage.jsx` (non-viewer role required)
-- `/admin/access`        → `AdminAccessPage.jsx`
-- `/admin/event-access`  → `EventAccessPage.jsx`
-- `/admin/signup-management` → `SignupManagementPage.jsx`
-- `/admin/event-setup`   → `EventSetupWizard.jsx`
-- `/admin/playoff-structure` → `PlayoffStructurePage.jsx`
-- `/admin/media`         → `MediaAdminPage.jsx`
-- `/admin/overlays`      → `OverlayControlPage.jsx` — broadcast overlay
-                           control room (the OBS pages themselves are
-                           standalone `overlays/*.html` entries).
-- `/admin/custom-scripts` → `CustomScriptsPage.jsx`
-- `/spirit-scores`       → `SpiritScoresPage.jsx`
-- `/tournament-director` → `TournamentDirectorPage.jsx`
-- `/match-corrections`   → `MatchCorrectionsPage.jsx`
-- `/captain`             → `CaptainPage.jsx`
-- `/sys-admin`           → `SysAdminPage.jsx`
-- `/sys-admin/player-merge` → `PlayerMergePage.jsx`
+Some server code imports modules from src/ (standings, spirit), so the API and the
+website cannot disagree. Those modules may only import relative paths that end in
+`.js`. A few others are copies, such as api/_lib/standings.js; the header of each
+says so. Change both.
 
-Event creation (including duplicating an event) is admin-only, in the
-wizard and in RLS; tournament directors edit the events they are linked to.
 
-Full-screen (outside AppLayout, no SiteHeader):
-- `/score-keeper`        → `ModularScoreKeeperPage.jsx` — the ultimate
-                           scorekeeper console, covering both formats. With no
-                           valid `?mode=` it renders the format picker
-                           (`ModularScorekeeperLanding.jsx`); with one it
-                           resolves the format descriptor and mounts the
-                           console. Internally composed from
-                           `src/pages/scorekeeper/ModularScoreKeeperView.jsx`,
-                           `modularScoreKeeperData.js`,
-                           `modularScoreKeeperActions.js`,
-                           `scorekeeperFormats.js`, `secondaryTimerPhases.js`,
-                           `scorekeeperConstants.js`, `scorekeeperUtils.js`,
-                           `eventCards/MatchEventCard.jsx`, and
-                           `ModularScorekeeperPopup.jsx`.
-- `/score-keeper-modular`, `/score-keeper-5v5`
-                         → redirects to `/score-keeper`, preserving `?mode=`.
-                           They are the paths of the replaced consoles, kept so
-                           existing bookmarks and links still resolve.
-- `/admin/scrimmage`     → `ScrimmagePage.jsx` — scrimmage scoring tool with
-                           its own module set under `src/pages/scrimmage/`.
+Routes
+------
+Public:
+  /                          home
+  /events                    list of events
+  /events/<slug>             an event's page
+  /events/<slug>/rules, /rosters, /players, /spirit
+  /matches, /matches/<id>    match picker and match report
+  /teams, /teams/<id>        team directory and team page
+  /players, /players/<id>    player statistics and player page
+  /community                 guide to the sport in South Africa
+  /admin/scrimmage           scrimmage console (no account needed)
+  /login, /auth/confirm      sign in
 
-Scorekeeper module structure
-----------------------------
-The scorekeeper follows this pattern:
-- `*Page.jsx`         — entry point, resolves the format and mounts the view.
-- `*View.jsx`         — full UI render, consumes data + action hooks.
-- `*Data.js`          — Supabase data fetching and real-time subscriptions.
-- `*Actions.js`       — all write operations (log events, undo, confirm, etc.)
-- `*Constants.js`     — shared enums and lookup tables.
-- `*Utils.js`         — pure helper functions (score derivation, ABBA logic).
-- `scorekeeperFormats.js` — the format descriptors. One console serves both
-  formats by reading capabilities and flags from a descriptor rather than
-  branching on a format key, which is what replaced the duplicated 7v7 and 5v5
-  consoles (each of which had its own full copy of the modules above).
+Signed in:
+  /user                      profile, roles and quick access
+  /user/api                  public API guide and keys
+  /notifications             follows and push notifications
 
-The scrimmage tool mirrors this pattern under `src/pages/scrimmage/` and
-additionally includes `scrimmageRules.js`, `scrimmageReport.js`, and
-`scrimmagePdfReport.js` for post-game reporting.
+Staff (each checks a role or permission):
+  /scorekeeper               live scoring console
+  /spirit-scores             match officials' spirit scores and MVPs
+  /captain                   results and spirit, roster, captains and scorekeepers
+  /admin                     links to every tool below
+  /admin/tournament-director overview, linked users, match corrections
+  /admin/match-corrections   the corrections tool on its own
+  /admin/event-setup         event wizard (creating events is admin-only)
+  /admin/playoff-structure   brackets, release dates, Swiss draws
+  /admin/signup-management   roster download
+  /admin/media               stream links and team colours
+  /admin/overlays            broadcast overlay control room
+  /admin/system              admins only: data, diagnostics, API keys, player
+                             de-duplication, access control, custom scripts
 
-UI primitives
--------------
-- `src/components/ui/primitives.jsx` — shared UI building blocks (buttons,
-  cards, inputs, etc.) used across all pages.
-- `src/components/ui/scorekeeperPrimitives.jsx` — scorekeeper-specific UI
-  components (action buttons, score displays, etc.).
-- `src/theme.css` — CSS custom properties for the design system.
+Old addresses redirect: vercel.json for the web, and the matching client redirects
+in AppRoutes.jsx for installed apps. An event with a hand-made page
+(CUSTOM_WORKSPACE_EVENTS in src/pages/standardEventTemplates.js) shows it at the
+same /events/<slug> address.
 
-Offline + PWA details
----------------------
-- `vite.config.js` registers the PWA plugin with `registerType: prompt`
-  (injectManifest strategy): Workbox precaches the build output, and a new
-  version is offered to the user rather than swapped in silently.
-- `src/sw.js` is the custom service worker entry point.
-- `src/pwa/pushClient.js` handles Web Push subscription registration.
-- `public/assets/` stores the SVG + PNG logo variants; `favicon.svg` mirrors
-  the SVG so browser tabs show the brand mark.
-- The `ConnectionBanner` shows an "Install StallCount" CTA when the PWA
-  install prompt can fire, and swaps to an offline warning when the browser
-  reports `navigator.onLine === false`.
-- `src/hooks/usePersistentState.js` provides localStorage-backed state for
-  components that need to survive page refreshes.
 
-Build and deployment
---------------------
-- `npm install` installs dependencies; `npm run dev` starts Vite on port
-  5173; `npm run build` emits a production bundle into `dist/`.
-- `vercel.json` tells Vercel to run the same install/build commands when
-  deploying, with SPA fallback routing configured.
-- For production auth to succeed, the Supabase project must allow the
-  deployed origin in Authentication → URL Configuration, and the Google
-  OAuth client (if used) must list the same origins/redirect URIs.
-- Supabase Edge Functions live in `supabase/functions/` (e.g.
-  `notification-dispatcher`) and are deployed separately via the Supabase CLI.
-- `api/playoff-resolve.js` is the one Vercel API route. Supabase calls it
-  (pg_net, bearer `CRON_SECRET`) a couple of minutes after results come in and
-  every 6 hours as a backup; `vercel.json` defines no crons.
-- Database changes are applied by hand in the Supabase SQL editor and kept
-  outside the repo.
+The scorekeeper console
+-----------------------
+src/pages/ModularScoreKeeperPage.jsx turns ?mode= into a format; without one it
+shows the format picker. The rest is in src/pages/scorekeeper/:
 
-High-level request lifecycle
-----------------------------
-1. User loads the site, Vite serves `index.html`, and React bootstraps.
-2. `AuthProvider` immediately calls `supabase.auth.getSession()` and starts
-   listening for `onAuthStateChange`.
-3. Pages request their data through the service helpers. Supabase responds
-   with JSON, and the components render cards/tables with loading and error
-   messaging.
-4. When a user navigates to protected routes, `ProtectedRoute` checks the
-   session and the user's permissions/roles. If unauthorised it redirects to
-   `/login`.
-5. Any mutations (init match, log event, update score, etc.) go back through
-   the same Supabase client. Offline writes are queued via `offlineQueue.ts`
-   and replayed on reconnect. Errors bubble up as thrown `Error` objects so
-   pages can notify operators.
+  scorekeeperFormats.js          Competitive and Casual as data. Add to a format
+                                 here instead of testing for its name.
+  modularScoreKeeperData.js      state: match, log, clocks, session
+  modularScoreKeeperActions.js   everything the operator can do
+  ModularScoreKeeperView.jsx     what is drawn; ModularScorekeeperPopup.jsx holds
+                                 the popups
+  gameClock.js, matchCaps.js, matchLogReplay.js
+                                 clock, caps, possession and timeouts from the log
+  scorekeeperBackend.js          the only way the console reaches the database
+  useMatchScoringRole.js, ScorekeeperRoleBar.jsx
+                                 primary and other scorekeepers, and taking over
+  matchLogLiveMerge.js           live changes from other devices
 
-That combination of declarative routing, a shared auth context, permission-
-based access control, typed Supabase service helpers, session stores for
-scorekeeper state, and the PWA shell is how StallCount keeps league data,
-scoring, and admin workflows in sync across devices.
+The scrimmage console is this same console with a different backend:
+src/pages/scrimmage/scrimmageBackend.js keeps one game on the device and never
+contacts the database. A new database call in the console must be added to both
+backends.
+
+Offline: log entries go through src/services/offlineQueue.ts (IndexedDB, then
+localStorage) and are sent in order when the connection returns. The console also
+saves its state on the device, so a refresh or a closed tab continues the match.
+
+
+Reading data
+------------
+- Pages read through src/services/, never directly from a component.
+- src/utils/queryCache.js caches reads for a few minutes. Use the useCachedQuery
+  hook, which also refreshes when the tab is focused.
+- Supabase returns at most 1000 rows and does not say when it cut a list short.
+  Use src/services/fetchAllRows.js for anything that can grow with an event.
+- A write refused by row-level security can return success with zero rows. Select
+  the row back and check it.
+- Players' dates of birth cannot be read by the app at all. It sees only whether
+  one is on file.
+
+
+Access
+------
+Roles are granted globally, for one event, or for one team in an event.
+ProtectedRoute checks a route's roles or permissions; accessControl.js lists them.
+Captains and team managers have team grants only, and write through database
+functions that check their team. Event and team roles end by themselves after the
+event (src/utils/roleExpiry.js).
+
+
+Automatic jobs
+--------------
+- Notifications: a log entry queues a `live_events` row, the database calls the
+  dispatcher, and the dispatcher sends to followers' devices.
+- Playoffs: a finished match leaves a note, and the database calls
+  api/playoff-resolve.js, which fills the teams of the next games.
+- Event status, expired roles and clean-up run as scheduled database jobs.
+Details are in README.md.
+
+
+Styling
+-------
+Colours and sizes are tokens in src/theme.css. Do not write hex colours in
+components; the linter refuses them. The scorekeeper consoles keep their own
+colours because they are used in direct sunlight. Text people read is in UK
+English.
+
+
+Checking a change
+-----------------
+There are no automated tests. Run `npm run lint` and `npm run build`, then use the
+feature in the running app. The dev server also has previews that are not in the
+production build: /admin/system/scorekeeper-preview, /admin/system/notification-preview
+and /dev/mvp-preview.

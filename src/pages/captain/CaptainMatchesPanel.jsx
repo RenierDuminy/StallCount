@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import PageLoading from "../../components/PageLoading";
 import { Link } from "react-router-dom";
 import { SectionHeader } from "../../components/ui/primitives";
 import {
@@ -744,7 +745,7 @@ export default function CaptainMatchesPanel({ selectedEventId, selectedTeam, can
       ) : null}
 
       {!selectedEventId || !teamId ? (
-        <p className="text-sm text-ink-muted">Select an event and team to view your matches.</p>
+        <PageLoading prompt="Select an event and team to view your matches." />
       ) : loading && matches.length === 0 ? (
         <p className="text-sm text-ink-muted">Loading matches...</p>
       ) : matches.length === 0 ? (

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PageLoading from "../../components/PageLoading";
 import { describeCaptainError } from "../../services/captainService";
 import {
   getPlayerDirectory,
@@ -903,7 +904,7 @@ export default function CaptainRosterPanel({ selectedEventId, selectedTeamId, ca
     <>
         <section className="space-y-6">
           {!selectedEventId || !selectedTeamId ? (
-            <p className="text-sm text-ink-muted">Choose an event and team above to manage the roster.</p>
+            <PageLoading prompt="Choose an event and team above to manage the roster." />
           ) : null}
 
           {/* Feedback from adding, removing or changing a role sits above both

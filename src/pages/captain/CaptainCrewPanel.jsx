@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import PageLoading from "../../components/PageLoading";
 import { SectionHeader, Field, Input } from "../../components/ui/primitives";
 import {
   addTeamCrew,
@@ -127,7 +128,7 @@ export default function CaptainCrewPanel({ selectedEventId, selectedTeamId, canM
   };
 
   if (!selectedEventId || !selectedTeamId) {
-    return <p className="text-sm text-ink-muted">Choose an event and team first.</p>;
+    return <PageLoading prompt="Choose an event and team first." />;
   }
   if (!canManageTeam()) {
     return <p className="text-sm text-ink-muted">You don't have captain access for this team.</p>;

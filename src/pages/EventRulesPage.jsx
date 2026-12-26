@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import PageLoading from "../components/PageLoading";
 import { EVENT_SECTIONS } from "./eventWorkspaces";
 import { useEventSectionRoute } from "./eventRouteHooks";
 import { usePageMeta, withSiteName } from "../utils/pageMeta";
@@ -285,7 +286,7 @@ export default function EventRulesPage() {
         {loadingEvents ? (
           <p className="text-sm text-ink-muted">Loading events...</p>
         ) : !selectedEventId ? (
-          <p className="text-sm text-ink-muted">Choose an event to see its rules.</p>
+          <PageLoading prompt="Choose an event to see its rules." />
         ) : !rules ? (
           <p className="text-sm text-ink-muted">This event does not have a valid ruleset configured.</p>
         ) : detail === "simple" ? (

@@ -63,7 +63,7 @@ const config = {
     resolveDefaultSupabaseSecretKey(Deno.env.get("SUPABASE_SECRET_KEYS")),
   vapidPublicKey: Deno.env.get("VAPID_PUBLIC_KEY"),
   vapidPrivateKey: Deno.env.get("VAPID_PRIVATE_KEY"),
-  vapidSubject: Deno.env.get("VAPID_SUBJECT") ?? "mailto:ops@stallcount.app",
+  vapidSubject: Deno.env.get("VAPID_SUBJECT") ?? "mailto:rcfdltd@gmail.com",
   // Shared secret so only the database (cron / trigger) can trigger a dispatch.
   // Anyone holding the public anon key can otherwise hit this endpoint.
   dispatchSecret: Deno.env.get("NOTIFICATION_DISPATCH_SECRET") ?? "",

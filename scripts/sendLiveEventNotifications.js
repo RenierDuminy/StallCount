@@ -24,7 +24,7 @@ const config = {
     resolveDefaultSupabaseSecretKey(process.env.SUPABASE_SECRET_KEYS),
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? process.env.VITE_VAPID_PUBLIC_KEY,
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY,
-  vapidSubject: process.env.VAPID_SUBJECT ?? "mailto:ops@stallcount.app",
+  vapidSubject: process.env.VAPID_SUBJECT ?? "mailto:rcfdltd@gmail.com",
   batchSize: Number(process.env.NOTIFICATION_BATCH_SIZE || 50),
   maxAttempts: Number(process.env.NOTIFICATION_MAX_ATTEMPTS || 5),
   staleAfterMinutes: Number(process.env.NOTIFICATION_STALE_AFTER_MINUTES || 60),
